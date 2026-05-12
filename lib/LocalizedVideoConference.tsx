@@ -27,6 +27,7 @@ import {
   usePersistentUserChoices,
   usePinnedTracks,
   useTracks,
+  useMaybeRoomContext,
   type MessageDecoder,
   type MessageEncoder,
   type MessageFormatter,
@@ -38,6 +39,7 @@ import { LocalizedConnectionStateToast } from '@/lib/LocalizedConnectionStateToa
 import { InterpreterPanel } from '@/components/interpreter/InterpreterPanel';
 import { SubtitleBar } from '@/components/interpreter/SubtitleBar';
 import { zhTW } from '@/lib/i18n';
+import { createMockInterpreterTranscripts } from '@/lib/interpreter/mockData';
 import type { TranscriptEntry } from '@/lib/interpreter/types';
 import { isEqualTrackRef } from '@/lib/isEqualTrackRef';
 
@@ -313,14 +315,26 @@ export function LocalizedVideoConference({
   SettingsComponent,
   ...htmlProps
 }: VideoConferenceProps) {
+  const room = useMaybeRoomContext();
   const [widgetState, setWidgetState] = React.useState<WidgetState>({
     showChat: false,
     unreadMessages: 0,
     showSettings: false,
   });
   const [interpreterOpen, setInterpreterOpen] = React.useState(false);
-  const [interpreterEntries] = React.useState<TranscriptEntry[]>([]);
+  const [interpreterEntries, setInterpreterEntries] = React.useState<TranscriptEntry[]>([]);
   const lastScreenShareRef = React.useRef<ReturnType<typeof useTracks>[number] | null>(null);
+
+  React.useEffect(() => {
+    const name = room?.name;
+    if (!name) return;
+    setInterpreterEntries(createMockInterpreterTranscripts(name));
+  }, [room?.name]);
+
+  const latestSubtitleEntry = React.useMemo(() => {
+    if (interpreterEntries.length === 0) return undefined;
+    return interpreterEntries.reduce((best, cur) => (cur.createdAt >= best.createdAt ? cur : best), interpreterEntries[0]);
+  }, [interpreterEntries]);
 
   const layoutCtx = useCreateLayoutContext();
 
@@ -426,7 +440,7 @@ export function LocalizedVideoConference({
                 </GridLayout>
               </div>
             )}
-            <SubtitleBar />
+            <SubtitleBar latest={latestSubtitleEntry} />
             <LocalizedControlBar
               controls={{ chat: true, settings: !!SettingsComponent }}
               settingsEnabled={!!SettingsComponent}
@@ -450,6 +464,7 @@ export function LocalizedVideoConference({
             open={interpreterOpen}
             onClose={() => setInterpreterOpen(false)}
             entries={interpreterEntries}
+            onClearDisplay={() => setInterpreterEntries([])}
           />
           <button
             type="button"
