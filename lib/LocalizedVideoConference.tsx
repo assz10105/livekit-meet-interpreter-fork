@@ -35,7 +35,10 @@ import {
 } from '@livekit/components-react';
 import { RoomEvent, Track } from 'livekit-client';
 import { LocalizedConnectionStateToast } from '@/lib/LocalizedConnectionStateToast';
+import { InterpreterPanel } from '@/components/interpreter/InterpreterPanel';
+import { SubtitleBar } from '@/components/interpreter/SubtitleBar';
 import { zhTW } from '@/lib/i18n';
+import type { TranscriptEntry } from '@/lib/interpreter/types';
 import { isEqualTrackRef } from '@/lib/isEqualTrackRef';
 
 function useMatchMedia(query: string): boolean {
@@ -315,6 +318,8 @@ export function LocalizedVideoConference({
     unreadMessages: 0,
     showSettings: false,
   });
+  const [interpreterOpen, setInterpreterOpen] = React.useState(false);
+  const [interpreterEntries] = React.useState<TranscriptEntry[]>([]);
   const lastScreenShareRef = React.useRef<ReturnType<typeof useTracks>[number] | null>(null);
 
   const layoutCtx = useCreateLayoutContext();
@@ -421,6 +426,7 @@ export function LocalizedVideoConference({
                 </GridLayout>
               </div>
             )}
+            <SubtitleBar />
             <LocalizedControlBar
               controls={{ chat: true, settings: !!SettingsComponent }}
               settingsEnabled={!!SettingsComponent}
@@ -440,6 +446,28 @@ export function LocalizedVideoConference({
               <SettingsComponent />
             </div>
           )}
+          <InterpreterPanel
+            open={interpreterOpen}
+            onClose={() => setInterpreterOpen(false)}
+            entries={interpreterEntries}
+          />
+          <button
+            type="button"
+            className="lk-button lk-interpreter-toggle"
+            aria-expanded={interpreterOpen}
+            onClick={() => setInterpreterOpen((v) => !v)}
+            style={{
+              position: 'fixed',
+              right: 12,
+              bottom: 88,
+              zIndex: 44,
+              fontSize: 12,
+              padding: '8px 12px',
+              maxWidth: 'calc(100vw - 24px)',
+            }}
+          >
+            {interpreterOpen ? '關閉 AI 面板' : 'AI 翻譯'}
+          </button>
         </LayoutContextProvider>
       )}
       <RoomAudioRenderer />
