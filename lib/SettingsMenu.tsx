@@ -9,6 +9,7 @@ import {
   useIsRecording,
 } from '@livekit/components-react';
 import styles from '../styles/SettingsMenu.module.css';
+import { zhTW } from '@/lib/i18n';
 import { CameraSettings } from './CameraSettings';
 import { MicrophoneSettings } from './MicrophoneSettings';
 /**
@@ -26,8 +27,8 @@ export function SettingsMenu(props: SettingsMenuProps) {
 
   const settings = React.useMemo(() => {
     return {
-      media: { camera: true, microphone: true, label: 'Media Devices', speaker: true },
-      recording: recordingEndpoint ? { label: 'Recording' } : undefined,
+      media: { camera: true, microphone: true, label: zhTW.settingsMenu.tabMedia, speaker: true },
+      recording: recordingEndpoint ? { label: zhTW.settingsMenu.tabRecording } : undefined,
     };
   }, []);
 
@@ -49,10 +50,10 @@ export function SettingsMenu(props: SettingsMenuProps) {
 
   const toggleRoomRecording = async () => {
     if (!recordingEndpoint) {
-      throw TypeError('No recording endpoint specified');
+      throw TypeError(zhTW.settingsMenu.recordingNoEndpoint);
     }
     if (room.isE2EEEnabled) {
-      throw Error('Recording of encrypted meetings is currently not supported');
+      throw Error(zhTW.settingsMenu.recordingE2eeUnsupported);
     }
     setProcessingRecRequest(true);
     setInitialRecStatus(isRecording);
@@ -65,7 +66,7 @@ export function SettingsMenu(props: SettingsMenuProps) {
     if (response.ok) {
     } else {
       console.error(
-        'Error handling recording request, check server logs:',
+        zhTW.settingsMenu.recordingRequestError,
         response.status,
         response.statusText,
       );
@@ -98,7 +99,7 @@ export function SettingsMenu(props: SettingsMenuProps) {
           <>
             {settings.media && settings.media.camera && (
               <>
-                <h3>Camera</h3>
+                <h3>{zhTW.settingsMenu.headingCamera}</h3>
                 <section>
                   <CameraSettings />
                 </section>
@@ -106,7 +107,7 @@ export function SettingsMenu(props: SettingsMenuProps) {
             )}
             {settings.media && settings.media.microphone && (
               <>
-                <h3>Microphone</h3>
+                <h3>{zhTW.settingsMenu.headingMicrophone}</h3>
                 <section>
                   <MicrophoneSettings />
                 </section>
@@ -114,9 +115,9 @@ export function SettingsMenu(props: SettingsMenuProps) {
             )}
             {settings.media && settings.media.speaker && (
               <>
-                <h3>Speaker & Headphones</h3>
+                <h3>{zhTW.settingsMenu.headingSpeaker}</h3>
                 <section className="lk-button-group">
-                  <span className="lk-button">Audio Output</span>
+                  <span className="lk-button">{zhTW.settingsMenu.audioOutput}</span>
                   <div className="lk-button-group-menu">
                     <MediaDeviceMenu kind="audiooutput"></MediaDeviceMenu>
                   </div>
@@ -127,15 +128,15 @@ export function SettingsMenu(props: SettingsMenuProps) {
         )}
         {activeTab === 'recording' && (
           <>
-            <h3>Record Meeting</h3>
+            <h3>{zhTW.settingsMenu.recordMeeting}</h3>
             <section>
               <p>
                 {isRecording
-                  ? 'Meeting is currently being recorded'
-                  : 'No active recordings for this meeting'}
+                  ? zhTW.settingsMenu.recordingActive
+                  : zhTW.settingsMenu.recordingInactive}
               </p>
               <button disabled={processingRecRequest} onClick={() => toggleRoomRecording()}>
-                {isRecording ? 'Stop' : 'Start'} Recording
+                {isRecording ? zhTW.settingsMenu.recordingButtonStop : zhTW.settingsMenu.recordingButtonStart}
               </button>
             </section>
           </>
@@ -146,7 +147,7 @@ export function SettingsMenu(props: SettingsMenuProps) {
           className={`lk-button`}
           onClick={() => layoutContext?.widget.dispatch?.({ msg: 'toggle_settings' })}
         >
-          Close
+          {zhTW.common.close}
         </button>
       </div>
     </div>

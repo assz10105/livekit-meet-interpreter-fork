@@ -7,12 +7,13 @@ import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
 import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { SettingsMenu } from '@/lib/SettingsMenu';
 import { ConnectionDetails } from '@/lib/types';
+import { LocalizedVideoConference } from '@/lib/LocalizedVideoConference';
+import { zhTW } from '@/lib/i18n';
 import {
   formatChatMessageLinks,
   LocalUserChoices,
   PreJoin,
   RoomContext,
-  VideoConference,
 } from '@livekit/components-react';
 import {
   ExternalE2EEKeyProvider,
@@ -77,6 +78,10 @@ export function PageClientImpl(props: {
             defaults={preJoinDefaults}
             onSubmit={handlePreJoinSubmit}
             onError={handlePreJoinError}
+            joinLabel={zhTW.room.preJoinJoin}
+            micLabel={zhTW.room.preJoinMic}
+            camLabel={zhTW.room.preJoinCam}
+            userLabel={zhTW.room.preJoinUsername}
           />
         </div>
       ) : (
@@ -148,9 +153,7 @@ function VideoConferenceComponent(props: {
         .then(() => {
           room.setE2EEEnabled(true).catch((e) => {
             if (e instanceof DeviceUnsupportedError) {
-              alert(
-                `You're trying to join an encrypted meeting, but your browser does not support it. Please update it to the latest version and try again.`,
-              );
+              alert(zhTW.room.e2eeUnsupported);
               console.error(e);
             } else {
               throw e;
@@ -208,18 +211,16 @@ function VideoConferenceComponent(props: {
   const handleOnLeave = React.useCallback(() => router.push('/'), [router]);
   const handleError = React.useCallback((error: Error) => {
     console.error(error);
-    alert(`Encountered an unexpected error, check the console logs for details: ${error.message}`);
+    alert(zhTW.room.unexpectedError(error.message));
   }, []);
   const handleEncryptionError = React.useCallback((error: Error) => {
     console.error(error);
-    alert(
-      `Encountered an unexpected encryption error, check the console logs for details: ${error.message}`,
-    );
+    alert(zhTW.room.encryptionError(error.message));
   }, []);
 
   React.useEffect(() => {
     if (lowPowerMode) {
-      console.warn('Low power mode enabled');
+      console.warn(zhTW.room.lowPowerMode);
     }
   }, [lowPowerMode]);
 
@@ -227,7 +228,7 @@ function VideoConferenceComponent(props: {
     <div className="lk-room-container">
       <RoomContext.Provider value={room}>
         <KeyboardShortcuts />
-        <VideoConference
+        <LocalizedVideoConference
           chatMessageFormatter={formatChatMessageLinks}
           SettingsComponent={SHOW_SETTINGS_MENU ? SettingsMenu : undefined}
         />

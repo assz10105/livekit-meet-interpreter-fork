@@ -1,8 +1,10 @@
 'use client';
 
+import Image from 'next/image';
 import { useRouter, useSearchParams } from 'next/navigation';
 import React, { Suspense, useState } from 'react';
 import { encodePassphrase, generateRoomId, randomString } from '@/lib/client-utils';
+import { zhTW } from '@/lib/i18n';
 import styles from '../styles/Home.module.css';
 
 function Tabs(props: React.PropsWithChildren<{}>) {
@@ -54,9 +56,9 @@ function DemoMeetingTab(props: { label: string }) {
   };
   return (
     <div className={styles.tabContent}>
-      <p style={{ margin: 0 }}>Try LiveKit Meet for free with our live demo project.</p>
+      <p style={{ margin: 0 }}>{zhTW.home.demoIntro}</p>
       <button style={{ marginTop: '1rem' }} className="lk-button" onClick={startMeeting}>
-        Start Meeting
+        {zhTW.home.startMeeting}
       </button>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
         <div style={{ display: 'flex', flexDirection: 'row', gap: '1rem' }}>
@@ -66,11 +68,11 @@ function DemoMeetingTab(props: { label: string }) {
             checked={e2ee}
             onChange={(ev) => setE2ee(ev.target.checked)}
           ></input>
-          <label htmlFor="use-e2ee">Enable end-to-end encryption</label>
+          <label htmlFor="use-e2ee">{zhTW.home.e2eeLabel}</label>
         </div>
         {e2ee && (
           <div style={{ display: 'flex', flexDirection: 'row', gap: '1rem' }}>
-            <label htmlFor="passphrase">Passphrase</label>
+            <label htmlFor="passphrase">{zhTW.home.passphrase}</label>
             <input
               id="passphrase"
               type="password"
@@ -106,19 +108,19 @@ function CustomConnectionTab(props: { label: string }) {
   return (
     <form className={styles.tabContent} onSubmit={onSubmit}>
       <p style={{ marginTop: 0 }}>
-        Connect LiveKit Meet with a custom server using LiveKit Cloud or LiveKit Server.
+        {zhTW.home.customIntro}
       </p>
       <input
         id="serverUrl"
         name="serverUrl"
         type="url"
-        placeholder="LiveKit Server URL: wss://*.livekit.cloud"
+        placeholder={zhTW.home.serverUrlPlaceholder}
         required
       />
       <textarea
         id="token"
         name="token"
-        placeholder="Token"
+        placeholder={zhTW.home.tokenPlaceholder}
         required
         rows={5}
         style={{ padding: '1px 2px', fontSize: 'inherit', lineHeight: 'inherit' }}
@@ -131,11 +133,11 @@ function CustomConnectionTab(props: { label: string }) {
             checked={e2ee}
             onChange={(ev) => setE2ee(ev.target.checked)}
           ></input>
-          <label htmlFor="use-e2ee">Enable end-to-end encryption</label>
+          <label htmlFor="use-e2ee">{zhTW.home.e2eeLabel}</label>
         </div>
         {e2ee && (
           <div style={{ display: 'flex', flexDirection: 'row', gap: '1rem' }}>
-            <label htmlFor="passphrase">Passphrase</label>
+            <label htmlFor="passphrase">{zhTW.home.passphrase}</label>
             <input
               id="passphrase"
               type="password"
@@ -154,7 +156,7 @@ function CustomConnectionTab(props: { label: string }) {
         className="lk-button"
         type="submit"
       >
-        Connect
+        {zhTW.home.connect}
       </button>
     </form>
   );
@@ -165,36 +167,43 @@ export default function Page() {
     <>
       <main className={styles.main} data-lk-theme="default">
         <div className="header">
-          <img src="/images/livekit-meet-home.svg" alt="LiveKit Meet" width="360" height="45" />
+          <Image
+            src="/images/livekit-meet-home.svg"
+            alt={zhTW.home.logoAlt}
+            width={360}
+            height={45}
+            priority
+            unoptimized
+          />
           <h2>
-            Open source video conferencing app built on{' '}
+            {zhTW.home.heroLine1}{' '}
             <a href="https://github.com/livekit/components-js?ref=meet" rel="noopener">
-              LiveKit&nbsp;Components
+              {zhTW.home.heroComponents}
             </a>
-            ,{' '}
+            {zhTW.home.heroLine2}
             <a href="https://livekit.io/cloud?ref=meet" rel="noopener">
-              LiveKit&nbsp;Cloud
-            </a>{' '}
-            and Next.js.
+              {zhTW.home.heroCloud}
+            </a>
+            {zhTW.home.heroLine3}
           </h2>
         </div>
-        <Suspense fallback="Loading">
+        <Suspense fallback={zhTW.common.loading}>
           <Tabs>
-            <DemoMeetingTab label="Demo" />
-            <CustomConnectionTab label="Custom" />
+            <DemoMeetingTab label={zhTW.home.tabDemo} />
+            <CustomConnectionTab label={zhTW.home.tabCustom} />
           </Tabs>
         </Suspense>
       </main>
       <footer data-lk-theme="default">
-        Hosted on{' '}
+        {zhTW.home.footerHosted}{' '}
         <a href="https://livekit.io/cloud?ref=meet" rel="noopener">
           LiveKit Cloud
         </a>
-        . Source code on{' '}
+        {zhTW.home.footerSource}{' '}
         <a href="https://github.com/livekit/meet?ref=meet" rel="noopener">
-          GitHub
+          {zhTW.home.footerGithub}
         </a>
-        .
+        {zhTW.home.footerEnd}
       </footer>
     </>
   );

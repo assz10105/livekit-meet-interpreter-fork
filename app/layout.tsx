@@ -4,13 +4,14 @@ import '@livekit/components-styles/prefabs';
 import type { Metadata, Viewport } from 'next';
 import { Toaster } from 'react-hot-toast';
 
+import { zhTW } from '@/lib/i18n';
+
 export const metadata: Metadata = {
   title: {
-    default: 'LiveKit Meet | Conference app build with LiveKit open source',
-    template: '%s',
+    default: zhTW.meta.titleDefault,
+    template: zhTW.meta.titleTemplate,
   },
-  description:
-    'LiveKit is an open source WebRTC project that gives you everything needed to build scalable and real-time audio and/or video experiences in your applications.',
+  description: zhTW.meta.description,
   twitter: {
     creator: '@livekitted',
     site: '@livekitted',
@@ -26,7 +27,7 @@ export const metadata: Metadata = {
         type: 'image/png',
       },
     ],
-    siteName: 'LiveKit Meet',
+    siteName: zhTW.meta.siteName,
   },
   icons: {
     icon: {
@@ -50,7 +51,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="zh-Hant">
       <body data-lk-theme="default">
         <Toaster />
         {children}

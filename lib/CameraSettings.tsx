@@ -10,11 +10,12 @@ import { BackgroundBlur, VirtualBackground } from '@livekit/track-processors';
 import { isLocalTrack, LocalTrackPublication, Track } from 'livekit-client';
 import Desk from '../public/background-images/samantha-gades-BlIhVfXbi9s-unsplash.jpg';
 import Nature from '../public/background-images/ali-kazal-tbw_KQE3Cbg-unsplash.jpg';
+import { zhTW } from '@/lib/i18n';
 
 // Background image paths
 const BACKGROUND_IMAGES = [
-  { name: 'Desk', path: Desk },
-  { name: 'Nature', path: Nature },
+  { label: zhTW.cameraSettings.presetDesk, path: Desk },
+  { label: zhTW.cameraSettings.presetNature, path: Nature },
 ];
 
 // Background options
@@ -76,14 +77,14 @@ export function CameraSettings() {
       )}
 
       <section className="lk-button-group">
-        <TrackToggle source={Track.Source.Camera}>Camera</TrackToggle>
+        <TrackToggle source={Track.Source.Camera}>{zhTW.conference.camera}</TrackToggle>
         <div className="lk-button-group-menu">
           <MediaDeviceMenu kind="videoinput" />
         </div>
       </section>
 
       <div style={{ marginTop: '10px' }}>
-        <div style={{ marginBottom: '8px' }}>Background Effects</div>
+        <div style={{ marginBottom: '8px' }}>{zhTW.cameraSettings.backgroundEffects}</div>
         <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             onClick={() => selectBackground('none')}
@@ -94,7 +95,7 @@ export function CameraSettings() {
               minWidth: '80px',
             }}
           >
-            None
+            {zhTW.common.none}
           </button>
 
           <button
@@ -132,7 +133,7 @@ export function CameraSettings() {
                 fontSize: '12px',
               }}
             >
-              Blur
+              {zhTW.common.blur}
             </span>
           </button>
 
@@ -164,7 +165,7 @@ export function CameraSettings() {
                   fontSize: '12px',
                 }}
               >
-                {image.name}
+                {image.label}
               </span>
             </button>
           ))}
