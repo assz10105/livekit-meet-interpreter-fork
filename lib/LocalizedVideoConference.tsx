@@ -39,9 +39,8 @@ import { LocalizedConnectionStateToast } from '@/lib/LocalizedConnectionStateToa
 import { InterpreterPanel } from '@/components/interpreter/InterpreterPanel';
 import { SubtitleBar } from '@/components/interpreter/SubtitleBar';
 import { zhTW } from '@/lib/i18n';
-import { createMockInterpreterTranscripts } from '@/lib/interpreter/mockData';
-import type { TranscriptEntry } from '@/lib/interpreter/types';
 import { isEqualTrackRef } from '@/lib/isEqualTrackRef';
+import { useInterpreterMessages } from '@/hooks/useInterpreterMessages';
 
 function useMatchMedia(query: string): boolean {
   const get = () => (typeof window !== 'undefined' ? window.matchMedia(query).matches : false);
@@ -322,19 +321,9 @@ export function LocalizedVideoConference({
     showSettings: false,
   });
   const [interpreterOpen, setInterpreterOpen] = React.useState(false);
-  const [interpreterEntries, setInterpreterEntries] = React.useState<TranscriptEntry[]>([]);
   const lastScreenShareRef = React.useRef<ReturnType<typeof useTracks>[number] | null>(null);
 
-  React.useEffect(() => {
-    const name = room?.name;
-    if (!name) return;
-    setInterpreterEntries(createMockInterpreterTranscripts(name));
-  }, [room?.name]);
-
-  const latestSubtitleEntry = React.useMemo(() => {
-    if (interpreterEntries.length === 0) return undefined;
-    return interpreterEntries.reduce((best, cur) => (cur.createdAt >= best.createdAt ? cur : best), interpreterEntries[0]);
-  }, [interpreterEntries]);
+  const interpreter = useInterpreterMessages(room);
 
   const layoutCtx = useCreateLayoutContext();
 
@@ -440,7 +429,7 @@ export function LocalizedVideoConference({
                 </GridLayout>
               </div>
             )}
-            <SubtitleBar latest={latestSubtitleEntry} />
+            <SubtitleBar latest={interpreter.subtitleEntry} />
             <LocalizedControlBar
               controls={{ chat: true, settings: !!SettingsComponent }}
               settingsEnabled={!!SettingsComponent}
@@ -463,8 +452,13 @@ export function LocalizedVideoConference({
           <InterpreterPanel
             open={interpreterOpen}
             onClose={() => setInterpreterOpen(false)}
-            entries={interpreterEntries}
-            onClearDisplay={() => setInterpreterEntries([])}
+            entries={interpreter.finalEntries}
+            onClearDisplay={interpreter.clearLocalDisplay}
+            agentWireStatus={interpreter.agentWireStatus}
+            agentStatusDetail={interpreter.agentStatusDetail}
+            hasPartial={!!interpreter.partialEntry}
+            onDevSendFinal={interpreter.publishTestTranscriptFinal}
+            onDevSendAgentStatus={interpreter.publishTestAgentStatuses}
           />
           <button
             type="button"

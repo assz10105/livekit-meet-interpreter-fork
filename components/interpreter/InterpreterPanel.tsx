@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import type { TranscriptEntry } from '@/lib/interpreter/types';
+import type { InterpreterAgentWireStatus } from '@/lib/interpreter/messages';
 import { AgentStatusBadge } from '@/components/interpreter/AgentStatusBadge';
 import { TranscriptList } from '@/components/interpreter/TranscriptList';
 
@@ -10,10 +11,18 @@ export function InterpreterPanel(props: {
   onClose: () => void;
   entries: TranscriptEntry[];
   onClearDisplay?: () => void;
+  agentWireStatus?: InterpreterAgentWireStatus;
+  agentStatusDetail?: string;
+  hasPartial?: boolean;
+  onDevSendFinal?: () => void | Promise<void>;
+  onDevSendAgentStatus?: () => void | Promise<void>;
 }) {
   if (!props.open) return null;
 
   const hasEntries = props.entries.length > 0;
+  const hasPartial = !!props.hasPartial;
+  const live = hasEntries || hasPartial;
+  const isDev = process.env.NODE_ENV === 'development';
 
   return (
     <aside
@@ -48,8 +57,8 @@ export function InterpreterPanel(props: {
           flexShrink: 0,
         }}
       >
-        <AgentStatusBadge />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <AgentStatusBadge status={props.agentWireStatus} detail={props.agentStatusDetail} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           {props.onClearDisplay && (
             <button
               type="button"
@@ -73,18 +82,53 @@ export function InterpreterPanel(props: {
       <div style={{ padding: '12px 14px 8px', flexShrink: 0 }}>
         <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>AI 翻譯／逐字稿</h2>
         <p style={{ margin: '8px 0 0', fontSize: 13, opacity: 0.9 }}>
-          狀態：{hasEntries ? '本機預覽（假資料）' : '尚未啟用'}
+          狀態：{live ? '已接收字幕事件' : '尚未啟用'}
         </p>
         <p style={{ margin: '6px 0 0', fontSize: 13, opacity: 0.85 }}>
-          內容：{hasEntries ? '以下為假資料範例' : '目前尚無逐字稿'}
+          內容：{hasEntries ? '逐字稿列表' : '目前尚無逐字稿'}
         </p>
         <p style={{ margin: '8px 0 0', fontSize: 12, opacity: 0.7, lineHeight: 1.45 }}>
-          提示：下一階段會加入測試字幕事件
+          {isDev
+            ? '開發模式：可用下方按鈕發送測試訊息到 interpreter data channel。'
+            : '提示：下一階段可接上 Translator Agent 與 OpenAI。'}
         </p>
       </div>
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <TranscriptList entries={props.entries} />
       </div>
+      {isDev && (props.onDevSendFinal || props.onDevSendAgentStatus) && (
+        <footer
+          style={{
+            flexShrink: 0,
+            padding: '12px 14px',
+            borderTop: '1px solid rgba(255,255,255,0.1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          {props.onDevSendFinal && (
+            <button
+              type="button"
+              className="lk-button"
+              onClick={() => void props.onDevSendFinal?.()}
+              style={{ fontSize: 12, padding: '8px 10px' }}
+            >
+              發送測試字幕
+            </button>
+          )}
+          {props.onDevSendAgentStatus && (
+            <button
+              type="button"
+              className="lk-button"
+              onClick={() => void props.onDevSendAgentStatus?.()}
+              style={{ fontSize: 12, padding: '8px 10px' }}
+            >
+              發送 AI 狀態測試
+            </button>
+          )}
+        </footer>
+      )}
     </aside>
   );
 }
