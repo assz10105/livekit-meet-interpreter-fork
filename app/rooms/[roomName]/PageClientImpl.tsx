@@ -208,11 +208,34 @@ function VideoConferenceComponent(props: {
   const lowPowerMode = useLowCPUOptimizer(room);
 
   const router = useRouter();
+  const [deviceNotice, setDeviceNotice] = React.useState<string | null>(null);
   const handleOnLeave = React.useCallback(() => router.push('/'), [router]);
-  const handleError = React.useCallback((error: Error) => {
-    console.error(error);
-    alert(zhTW.room.unexpectedError(error.message));
+  const classifyMediaError = React.useCallback((error: Error): string | null => {
+    const name = (error as DOMException | undefined)?.name ?? '';
+    const msg = (error.message ?? '').toLowerCase();
+    if (name === 'NotFoundError' || msg.includes('requested device not found') || msg.includes('not found')) {
+      return zhTW.room.deviceNotFound;
+    }
+    if (name === 'NotAllowedError' || msg.includes('permission')) {
+      return zhTW.room.devicePermissionDenied;
+    }
+    if (name === 'NotReadableError' || msg.includes('in use') || msg.includes('busy')) {
+      return zhTW.room.deviceInUse;
+    }
+    return null;
   }, []);
+  const handleError = React.useCallback(
+    (error: Error) => {
+      console.error(error);
+      const friendly = classifyMediaError(error);
+      if (friendly) {
+        setDeviceNotice(friendly);
+        return;
+      }
+      alert(zhTW.room.unexpectedError(error.message));
+    },
+    [classifyMediaError],
+  );
   const handleEncryptionError = React.useCallback((error: Error) => {
     console.error(error);
     alert(zhTW.room.encryptionError(error.message));
@@ -226,6 +249,47 @@ function VideoConferenceComponent(props: {
 
   return (
     <div className="lk-room-container">
+      {deviceNotice ? (
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            top: 12,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: 'min(90vw, 640px)',
+            zIndex: 1000,
+            background: '#1f1f1f',
+            border: '1px solid #f5b83d',
+            color: '#ffe6a8',
+            padding: '10px 14px',
+            borderRadius: 8,
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 12,
+            boxShadow: '0 4px 12px rgba(0,0,0,0.45)',
+            lineHeight: 1.4,
+            fontSize: 14,
+          }}
+        >
+          <span style={{ flex: 1 }}>{deviceNotice}</span>
+          <button
+            type="button"
+            onClick={() => setDeviceNotice(null)}
+            style={{
+              background: 'transparent',
+              color: '#ffe6a8',
+              border: '1px solid #f5b83d',
+              borderRadius: 4,
+              padding: '2px 8px',
+              cursor: 'pointer',
+              fontSize: 12,
+            }}
+          >
+            {zhTW.room.deviceWarningDismiss}
+          </button>
+        </div>
+      ) : null}
       <RoomContext.Provider value={room}>
         <KeyboardShortcuts />
         <LocalizedVideoConference

@@ -65,6 +65,13 @@ export const zhTW = {
     encryptionError: (detail: string) =>
       `發生未預期的加密錯誤，請查看主控台記錄以取得詳情：${detail}`,
     lowPowerMode: '已啟用低耗電模式',
+    deviceNotFound:
+      '找不到麥克風或攝影機裝置。可能是這台電腦沒有實體輸入裝置（常見於 Hyper-V／RDP 沒共享麥克風時）。仍可加入會議聽取與看字幕；要說話請改用有麥克風的裝置或啟用 Hyper-V／RDP 麥克風重導。',
+    devicePermissionDenied:
+      '瀏覽器尚未取得麥克風或攝影機權限。請在網址列點麥克風圖示授權後重新整理。',
+    deviceInUse:
+      '麥克風或攝影機已被其他應用程式占用，請先關閉其他通話／錄音軟體再重試。',
+    deviceWarningDismiss: '我知道了',
   },
 
   /** 連線狀態 toast（對應 LiveKit `ConnectionStateToast` 可見狀態） */
