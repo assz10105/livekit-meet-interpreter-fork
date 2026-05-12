@@ -459,6 +459,8 @@ export function LocalizedVideoConference({
             hasPartial={!!interpreter.partialEntry}
             onDevSendFinal={interpreter.publishTestTranscriptFinal}
             onDevSendAgentStatus={interpreter.publishTestAgentStatuses}
+            roomName={room?.name ?? ''}
+            partialLatencyMs={interpreter.partialEntry?.latencyMs}
           />
           <button
             type="button"
