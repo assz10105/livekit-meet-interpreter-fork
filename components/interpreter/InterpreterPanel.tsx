@@ -4,6 +4,7 @@ import * as React from 'react';
 import type { TranscriptEntry } from '@/lib/interpreter/types';
 import type { InterpreterAgentWireStatus } from '@/lib/interpreter/messages';
 import { AgentStatusBadge } from '@/components/interpreter/AgentStatusBadge';
+import { InterpreterSettingsForm } from '@/components/interpreter/InterpreterSettingsForm';
 import { TranscriptList } from '@/components/interpreter/TranscriptList';
 
 export function InterpreterPanel(props: {
@@ -17,6 +18,8 @@ export function InterpreterPanel(props: {
   onDevSendFinal?: () => void | Promise<void>;
   onDevSendAgentStatus?: () => void | Promise<void>;
 }) {
+  const [showSettings, setShowSettings] = React.useState(false);
+
   if (!props.open) return null;
 
   const hasEntries = props.entries.length > 0;
@@ -59,6 +62,14 @@ export function InterpreterPanel(props: {
       >
         <AgentStatusBadge status={props.agentWireStatus} detail={props.agentStatusDetail} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+          <button
+            type="button"
+            className="lk-button lk-button-secondary"
+            onClick={() => setShowSettings((v) => !v)}
+            style={{ fontSize: 12, padding: '6px 10px' }}
+          >
+            {showSettings ? '關閉設定' : '設定'}
+          </button>
           {props.onClearDisplay && (
             <button
               type="button"
@@ -93,6 +104,19 @@ export function InterpreterPanel(props: {
             : '提示：下一階段可接上 Translator Agent 與 OpenAI。'}
         </p>
       </div>
+      {showSettings && (
+        <div
+          style={{
+            flexShrink: 0,
+            maxHeight: '45vh',
+            overflow: 'auto',
+            borderBottom: '1px solid rgba(255,255,255,0.1)',
+            background: 'rgba(0,0,0,0.25)',
+          }}
+        >
+          <InterpreterSettingsForm />
+        </div>
+      )}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
         <TranscriptList entries={props.entries} />
       </div>
