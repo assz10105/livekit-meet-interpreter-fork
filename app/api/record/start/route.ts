@@ -1,20 +1,25 @@
 import { EgressClient, EncodedFileOutput, S3Upload } from 'livekit-server-sdk';
 import { NextRequest, NextResponse } from 'next/server';
 
+import { assertRoomMatchesDefault } from '@/lib/server/assertDefaultRoom';
+import { requireOwnerUser } from '@/lib/server/requireOwner';
+
 export async function GET(req: NextRequest) {
   try {
+    const ownerGate = await requireOwnerUser(req);
+    if (ownerGate instanceof NextResponse) return ownerGate;
+
     const roomName = req.nextUrl.searchParams.get('roomName');
 
     /**
-     * CAUTION:
-     * for simplicity this implementation does not authenticate users and therefore allows anyone with knowledge of a roomName
-     * to start/stop recordings for that room.
-     * DO NOT USE THIS FOR PRODUCTION PURPOSES AS IS
+     * 已加上房主 session 與固定房名校驗；仍不適合直接對外公開錄影入口。
      */
 
     if (roomName === null) {
       return new NextResponse('Missing roomName parameter', { status: 403 });
     }
+    const roomErr = assertRoomMatchesDefault(roomName);
+    if (roomErr) return roomErr;
 
     const {
       LIVEKIT_API_KEY,

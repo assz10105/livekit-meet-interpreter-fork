@@ -11,8 +11,12 @@ import {
   readSecretsFile,
   resolveOpenAiApiKey,
 } from '@/lib/server/interpreterSecretsStore';
+import { requireAuthUser } from '@/lib/server/requireOwner';
 
-export async function GET() {
+export async function GET(request: Request) {
+  const authGate = await requireAuthUser(request);
+  if (authGate instanceof NextResponse) return authGate;
+
   const file = await readSecretsFile();
   const defaults = getDefaults();
   const key = await resolveOpenAiApiKey();

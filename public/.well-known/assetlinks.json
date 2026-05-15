@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.openclaw.livekitinterpreter.meet",
+      "sha256_cert_fingerprints": [
+        "07:24:B9:28:CB:AB:B8:2D:8F:E6:28:AF:C2:7D:AD:3E:8E:C2:0A:2F:88:B9:21:9E:9A:60:7F:75:1E:29:CB:32"
+      ]
+    }
+  }
+]

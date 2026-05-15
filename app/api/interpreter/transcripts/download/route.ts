@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server';
 
+import { assertRoomMatchesDefault } from '@/lib/server/assertDefaultRoom';
 import {
   deleteTranscriptFile,
-  listTranscriptBasenames,
   readTranscriptJsonlLines,
   transcriptsToCsv,
   transcriptsToMarkdown,
 } from '@/lib/server/interpreterTranscriptsStore';
+import { requireAuthUser, requireOwnerUser } from '@/lib/server/requireOwner';
 
 export async function GET(request: Request) {
+  const authGate = await requireAuthUser(request);
+  if (authGate instanceof NextResponse) return authGate;
+
   const { searchParams } = new URL(request.url);
   const roomName = searchParams.get('roomName') ?? '';
   const basename = searchParams.get('basename') ?? '';
@@ -19,6 +23,8 @@ export async function GET(request: Request) {
   if (!basename.trim()) {
     return NextResponse.json({ error: 'missing_basename' }, { status: 400 });
   }
+  const roomErr = assertRoomMatchesDefault(roomName.trim());
+  if (roomErr) return roomErr;
   try {
     const rows = await readTranscriptJsonlLines(roomName.trim(), basename.trim());
     if (format === 'json') {
@@ -51,12 +57,17 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const ownerGate = await requireOwnerUser(request);
+  if (ownerGate instanceof NextResponse) return ownerGate;
+
   const { searchParams } = new URL(request.url);
   const roomName = searchParams.get('roomName') ?? '';
   const basename = searchParams.get('basename') ?? '';
   if (!roomName.trim() || !basename.trim()) {
     return NextResponse.json({ error: 'missing_param' }, { status: 400 });
   }
+  const roomErr = assertRoomMatchesDefault(roomName.trim());
+  if (roomErr) return roomErr;
   try {
     await deleteTranscriptFile(roomName.trim(), basename.trim());
     return NextResponse.json({ ok: true });

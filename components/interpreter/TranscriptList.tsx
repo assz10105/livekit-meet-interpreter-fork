@@ -5,9 +5,6 @@ import type { TranscriptEntry } from '@/lib/interpreter/types';
 function formatTime(ts: number): string {
   try {
     return new Intl.DateTimeFormat('zh-TW', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
@@ -20,41 +17,29 @@ function formatTime(ts: number): string {
 export function TranscriptList(props: { entries: TranscriptEntry[] }) {
   if (props.entries.length === 0) {
     return (
-      <div
-        className="lk-interpreter-transcript-empty"
-        style={{
-          padding: '16px 12px',
-          textAlign: 'center',
-          color: 'rgba(255,255,255,0.72)',
-          fontSize: 14,
-          lineHeight: 1.5,
-        }}
-      >
+      <div className="lk-interpreter-transcript-empty">
         尚無逐字稿
+        <div style={{ marginTop: 6, fontSize: 12 }}>
+          開始說話後，AI 口譯員會在此列出最終翻譯結果。
+        </div>
       </div>
     );
   }
 
   return (
-    <ul className="lk-interpreter-transcript-list" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+    <ul className="lk-interpreter-transcript-list">
       {props.entries.map((e) => (
-        <li
-          key={e.id}
-          style={{
-            padding: '12px 14px',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
-            fontSize: 13,
-            color: '#f3f4f6',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 700 }}>{e.speakerName}</span>
-            <span style={{ fontSize: 11, opacity: 0.75 }}>
-              {e.sourceLanguage} → {e.targetLanguage} · 延遲 {e.latencyMs ?? '—'} ms · {formatTime(e.createdAt)}
+        <li className="lk-interpreter-transcript-item" key={e.id}>
+          <div className="lk-interpreter-transcript-meta">
+            <span style={{ fontWeight: 700, color: '#f1f5f9' }}>{e.speakerName}</span>
+            <span>
+              {e.sourceLanguage} → {e.targetLanguage}
             </span>
+            <span>延遲 {e.latencyMs ?? '—'} ms</span>
+            <span>{formatTime(e.createdAt)}</span>
           </div>
-          <div style={{ marginTop: 8, opacity: 0.92 }}>{e.sourceText}</div>
-          <div style={{ marginTop: 6, fontWeight: 600, color: '#e5e7eb' }}>{e.translatedText}</div>
+          <div className="lk-interpreter-transcript-source">{e.sourceText}</div>
+          <div className="lk-interpreter-transcript-translated">{e.translatedText}</div>
         </li>
       ))}
     </ul>

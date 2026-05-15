@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 
 import { clearOpenAiKey, writeSecretsFile } from '@/lib/server/interpreterSecretsStore';
+import { requireOwnerUser } from '@/lib/server/requireOwner';
 
 export async function POST(request: Request) {
+  const ownerGate = await requireOwnerUser(request);
+  if (ownerGate instanceof NextResponse) return ownerGate;
+
   let body: unknown;
   try {
     body = await request.json();
@@ -20,7 +24,9 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  const ownerGate = await requireOwnerUser(request);
+  if (ownerGate instanceof NextResponse) return ownerGate;
   await clearOpenAiKey();
   return NextResponse.json({ ok: true });
 }

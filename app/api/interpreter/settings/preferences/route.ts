@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server';
 
 import { readSecretsFile, writeSecretsFile } from '@/lib/server/interpreterSecretsStore';
+import { requireOwnerUser } from '@/lib/server/requireOwner';
 
 export async function POST(request: Request) {
+  const ownerGate = await requireOwnerUser(request);
+  if (ownerGate instanceof NextResponse) return ownerGate;
+
   let body: unknown;
   try {
     body = await request.json();

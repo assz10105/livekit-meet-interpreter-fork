@@ -1,14 +1,17 @@
 /**
- * 台灣繁體中文（zh-TW）字串表 — LiveKit Meet 可見 UI。
+ * 台灣繁體中文（zh-TW）字串表 — LiveKit 可見 UI。
  * 新增可見文字時優先在此集中定義，避免散落硬編碼。
+ *
+ * 命名說明：使用者可見品牌一律稱作 `LiveKit`（不再加 Meet）。
+ * 技術目錄、上游 repo、官方頁面（LiveKit Components / Cloud / Server）等仍保留原名。
  */
 export const zhTW = {
   meta: {
-    titleDefault: 'LiveKit Meet | 以 LiveKit 開源專案打造的會議應用',
+    titleDefault: 'LiveKit | 以 LiveKit 開源專案打造的會議應用',
     titleTemplate: '%s',
     description:
       'LiveKit 是開源 WebRTC 專案，提供建置可擴充即時音訊／視訊體驗所需的一切。',
-    siteName: 'LiveKit Meet',
+    siteName: 'LiveKit',
   },
 
   common: {
@@ -34,17 +37,17 @@ export const zhTW = {
     footerSource: '。原始碼見',
     footerGithub: 'GitHub',
     footerEnd: '。',
-    demoIntro: '使用我們的線上示範專案，免費體驗 LiveKit Meet。',
+    demoIntro: '使用我們的線上示範專案，免費體驗 LiveKit 會議。',
     startMeeting: '開始會議',
     e2eeLabel: '啟用端對端加密',
     passphrase: '密語',
     customIntro:
-      '使用 LiveKit Cloud 或 LiveKit Server 的自架伺服器，以自訂伺服器連線 LiveKit Meet。',
+      '使用 LiveKit Cloud 或 LiveKit Server 的自架伺服器，以自訂伺服器連線 LiveKit。',
     serverUrlPlaceholder: 'LiveKit 伺服器網址：wss://*.livekit.cloud',
     tokenPlaceholder: 'Token',
     connect: '連線',
     /** 首頁標誌圖 `alt`（品牌名稱） */
-    logoAlt: 'LiveKit Meet',
+    logoAlt: 'LiveKit',
   },
 
   customPage: {
@@ -58,6 +61,9 @@ export const zhTW = {
     preJoinMic: '麥克風',
     preJoinCam: '攝影機',
     preJoinUsername: '顯示名稱',
+    /** PreJoin 暱稱欄位旁提示（已可自訂；說明會自動帶入登入帳號顯示名） */
+    preJoinDisplayNameHint: (loginDisplayName: string) =>
+      `會議顯示名稱可自訂，預設使用登入名稱「${loginDisplayName}」。最多 40 字。`,
     e2eeUnsupported:
       '您正嘗試加入已加密的會議，但瀏覽器不支援此功能。請更新至最新版本後再試一次。',
     unexpectedError: (detail: string) =>

@@ -22,6 +22,16 @@ LiveKit Meet is an open source video conferencing app built on [LiveKit Componen
 
 ![LiveKit Meet screenshot](./.github/assets/livekit-meet.jpg)
 
+## AI interpreter UI (this fork)
+
+This fork adds an **AI control panel** with a sticky speaking summary bar and a **subtitle health pill** when no transcript line is shown. See **[docs/SCREENSHOTS.md](./docs/SCREENSHOTS.md)** for how to re-capture assets from dev-only routes.
+
+| AI panel: speaking vs idle | Stage: subtitle health (4 tones) |
+| --- | --- |
+| ![AI panel speaking summary](./docs/screenshots/interpreter-panel-speaking-summary.png) | ![Subtitle health pill](./docs/screenshots/interpreter-subtitle-health.png) |
+
+Dev-only showcase: `npm run dev` → `/dev/interpreter-status-showcase?focus=panel` or `?focus=subtitle` (404 in production builds).
+
 ## Tech Stack
 
 - This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).

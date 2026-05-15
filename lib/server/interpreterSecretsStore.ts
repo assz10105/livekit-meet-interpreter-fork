@@ -12,6 +12,10 @@ export type InterpreterSecretsFile = {
   dailyOpenAiAudioMinutesLimit?: number;
   hourlyOpenAiAudioMinutesLimit?: number;
   usdTwdRate?: number;
+  /** #87：AI 面板「打字翻譯」每日呼叫次數上限（per-room 還沒拆，先用全域）。 */
+  dailyTextTranslationLimit?: number;
+  /** #87：打字翻譯使用的便宜聊天模型；可被 `OPENAI_TEXT_TRANSLATE_MODEL` 環境變數覆蓋。 */
+  textTranslateModel?: string;
 };
 
 const DEFAULTS: Required<
@@ -24,6 +28,8 @@ const DEFAULTS: Required<
     | 'dailyOpenAiAudioMinutesLimit'
     | 'hourlyOpenAiAudioMinutesLimit'
     | 'usdTwdRate'
+    | 'dailyTextTranslationLimit'
+    | 'textTranslateModel'
   >
 > = {
   realtimeModel: 'gpt-realtime-translate',
@@ -33,6 +39,8 @@ const DEFAULTS: Required<
   dailyOpenAiAudioMinutesLimit: 600,
   hourlyOpenAiAudioMinutesLimit: 60,
   usdTwdRate: 32,
+  dailyTextTranslationLimit: 200,
+  textTranslateModel: 'gpt-4o-mini',
 };
 
 export function maskOpenAiKey(key: string | undefined): string {

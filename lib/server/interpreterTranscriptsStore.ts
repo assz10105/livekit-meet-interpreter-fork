@@ -5,18 +5,68 @@ import { getLabRoot } from '@/lib/server/labRoot';
 
 export type TranscriptWireRow = {
   version?: number;
-  type?: string;
+  /** 訊息來源類型：voice（語音字幕，預設）或 text（#87 打字翻譯）。 */
+  type?: 'voice' | 'text';
   id?: string;
   roomId?: string;
   speakerId?: string;
   speakerName?: string;
   sourceLanguage?: string;
   targetLanguage?: string;
+  /** #87：當 type=text 且 sourceLanguage='auto' 時，server 偵測到的語言。 */
+  detectedSourceLanguage?: string;
   sourceText?: string;
   translatedText?: string;
   latencyMs?: number;
   createdAt?: string;
 };
+
+export type AppendTextTranslationInput = {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  sourceLanguage: 'zh-TW' | 'id-ID' | 'auto';
+  targetLanguage: 'zh-TW' | 'id-ID';
+  detectedSourceLanguage: 'zh-TW' | 'id-ID';
+  sourceText: string;
+  translatedText: string;
+  latencyMs?: number;
+  createdAt: string;
+};
+
+function basenameForToday(roomName: string): string {
+  const slug = slugRoomName(roomName);
+  const date = new Date().toISOString().slice(0, 10);
+  return `${slug}-${date}.jsonl`;
+}
+
+/**
+ * #87：把打字翻譯結果寫進與語音字幕同一個 JSONL（room scope，type='text'）。
+ * 不更動既有 voice 寫入流程；只新增 type / detectedSourceLanguage 欄位。
+ */
+export async function appendTextTranslation(input: AppendTextTranslationInput): Promise<string> {
+  const dir = getTranscriptsDirectory();
+  await fs.mkdir(dir, { recursive: true });
+  const basename = basenameForToday(input.roomId);
+  const row: TranscriptWireRow = {
+    version: 1,
+    type: 'text',
+    id: input.id,
+    roomId: input.roomId,
+    speakerId: input.senderId,
+    speakerName: input.senderName,
+    sourceLanguage: input.sourceLanguage,
+    targetLanguage: input.targetLanguage,
+    detectedSourceLanguage: input.detectedSourceLanguage,
+    sourceText: input.sourceText,
+    translatedText: input.translatedText,
+    latencyMs: input.latencyMs,
+    createdAt: input.createdAt,
+  };
+  await fs.appendFile(path.join(dir, basename), `${JSON.stringify(row)}\n`, 'utf-8');
+  return basename;
+}
 
 export function getTranscriptsDirectory(): string {
   return path.join(getLabRoot(), 'data', 'transcripts');
@@ -71,10 +121,12 @@ function escapeCsvField(v: string): string {
 export function transcriptsToCsv(rows: TranscriptWireRow[]): string {
   const header = [
     'createdAt',
+    'type',
     'speakerId',
     'speakerName',
     'sourceLanguage',
     'targetLanguage',
+    'detectedSourceLanguage',
     'sourceText',
     'translatedText',
     'latencyMs',
@@ -84,10 +136,12 @@ export function transcriptsToCsv(rows: TranscriptWireRow[]): string {
     out.push(
       [
         escapeCsvField(r.createdAt ?? ''),
+        escapeCsvField(r.type ?? 'voice'),
         escapeCsvField(r.speakerId ?? ''),
         escapeCsvField(r.speakerName ?? ''),
         escapeCsvField(r.sourceLanguage ?? ''),
         escapeCsvField(r.targetLanguage ?? ''),
+        escapeCsvField(r.detectedSourceLanguage ?? ''),
         escapeCsvField(r.sourceText ?? ''),
         escapeCsvField(r.translatedText ?? ''),
         escapeCsvField(r.latencyMs != null ? String(r.latencyMs) : ''),
@@ -98,10 +152,16 @@ export function transcriptsToCsv(rows: TranscriptWireRow[]): string {
 }
 
 export function transcriptsToMarkdown(rows: TranscriptWireRow[]): string {
-  const lines: string[] = ['# 會議口譯逐字稿', '', '| 時間 | 發言者 | 原文 | 翻譯 | 延遲(ms) |', '| --- | --- | --- | --- | --- |'];
+  const lines: string[] = [
+    '# 會議口譯逐字稿',
+    '',
+    '| 時間 | 類型 | 發言者 | 原文 | 翻譯 | 延遲(ms) |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
   for (const r of rows) {
     const cells = [
       (r.createdAt ?? '').replace(/\|/g, '\\|'),
+      (r.type ?? 'voice').replace(/\|/g, '\\|'),
       (r.speakerName ?? r.speakerId ?? '').replace(/\|/g, '\\|'),
       (r.sourceText ?? '').replace(/\|/g, '\\|'),
       (r.translatedText ?? '').replace(/\|/g, '\\|'),
