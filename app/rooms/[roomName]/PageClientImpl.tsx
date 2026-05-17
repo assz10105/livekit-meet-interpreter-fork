@@ -6,6 +6,8 @@ import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
 import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { SettingsMenu } from '@/lib/SettingsMenu';
 import { ConnectionDetails } from '@/lib/types';
+import { useMicAudioConstraints } from '@/hooks/useMicAudioConstraints';
+import { connectRoomWithRetry } from '@/lib/connectRoomWithRetry';
 import { LocalizedVideoConference } from '@/lib/LocalizedVideoConference';
 import { zhTW } from '@/lib/i18n';
 import {
@@ -29,9 +31,13 @@ import {
 import { useRouter } from 'next/navigation';
 import { useSetupE2EE } from '@/lib/useSetupE2EE';
 import { useLowCPUOptimizer } from '@/lib/usePerfomanceOptimiser';
-import { MeetAuthContext, type MeetAuthUser, type MeetAuthValue } from '@/components/meet/MeetAuthContext';
+import {
+  MeetAuthContext,
+  type MeetAuthUser,
+  type MeetAuthValue,
+} from '@/components/meet/MeetAuthContext';
 import { MeetVersionFooter } from '@/components/meet/MeetVersionFooter';
-import { readStoredListenLanguage } from '@/lib/interpreter/listenLanguage';
+import { readStoredListenLanguage, readStoredSpeakLanguage } from '@/lib/interpreter/listenLanguage';
 import {
   MEET_DISPLAY_NAME_MAX_LENGTH,
   readStoredMeetDisplayName,
@@ -70,7 +76,9 @@ function PreJoinUsernameHintShell(props: {
 
     const container = input.closest('.lk-username-container');
     if (!container) return;
-    let hint = container.querySelector<HTMLParagraphElement>(`p[${PREJOIN_DISPLAY_NAME_HINT_ATTR}]`);
+    let hint = container.querySelector<HTMLParagraphElement>(
+      `p[${PREJOIN_DISPLAY_NAME_HINT_ATTR}]`,
+    );
     if (!hint) {
       hint = document.createElement('p');
       hint.setAttribute(PREJOIN_DISPLAY_NAME_HINT_ATTR, '1');
@@ -115,7 +123,10 @@ export function PageClientImpl(props: {
           fetch('/api/auth/config', { credentials: 'include' }),
         ]);
         const meJson = (await meRes.json()) as { user: MeetAuthUser | null };
-        const cfgJson = (await cfgRes.json()) as { defaultRoomName: string; agentTargetRoom: string };
+        const cfgJson = (await cfgRes.json()) as {
+          defaultRoomName: string;
+          agentTargetRoom: string;
+        };
         if (cancelled) return;
         if (!meJson.user) {
           setAnon(true);
@@ -146,7 +157,9 @@ export function PageClientImpl(props: {
     }
   }, [anon, booting, router]);
 
-  const [preJoinChoices, setPreJoinChoices] = React.useState<LocalUserChoices | undefined>(undefined);
+  const [preJoinChoices, setPreJoinChoices] = React.useState<LocalUserChoices | undefined>(
+    undefined,
+  );
   const loginDisplayName = meetAuth?.user.displayName?.trim() ?? '';
   /**
    * PreJoin 預設名稱：優先取上次 localStorage 保留的會議顯示名，否則 fallback 到登入帳號顯示名。
@@ -170,34 +183,40 @@ export function PageClientImpl(props: {
     undefined,
   );
 
-  const handlePreJoinSubmit = React.useCallback(async (values: LocalUserChoices) => {
-    // 取使用者輸入；空字串時 fallback 為登入名稱，並寫回 localStorage 讓下次直接帶上次選擇。
-    const trimmedInput = sanitizeDisplayName(values.username);
-    const effectiveDisplayName = trimmedInput.length > 0 ? trimmedInput : loginDisplayName;
-    writeStoredMeetDisplayName(trimmedInput);
-    const normalized: LocalUserChoices = { ...values, username: effectiveDisplayName };
-    setPreJoinChoices(normalized);
-    const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
-    url.searchParams.append('roomName', props.roomName);
-    url.searchParams.append('listenLanguage', readStoredListenLanguage());
-    url.searchParams.append('displayName', effectiveDisplayName);
-    if (props.region) {
-      url.searchParams.append('region', props.region);
-    }
-    const connectionDetailsResp = await fetch(url.toString(), { credentials: 'include' });
-    if (connectionDetailsResp.status === 401) {
-      router.replace('/');
-      return;
-    }
-    if (!connectionDetailsResp.ok) {
-      const t = await connectionDetailsResp.text();
-      throw new Error(t || `HTTP ${connectionDetailsResp.status}`);
-    }
-    const connectionDetailsData = (await connectionDetailsResp.json()) as ConnectionDetails;
-    setConnectionDetails(connectionDetailsData);
-    // PreJoin 完成才送 telemetry，避免使用者按 join 但 server 拒絕時也記到 metric。
-    emitDisplayNamePreJoinSet({ length: effectiveDisplayName.length });
-  }, [loginDisplayName, props.roomName, props.region, router]);
+  const handlePreJoinSubmit = React.useCallback(
+    async (values: LocalUserChoices) => {
+      // 取使用者輸入；空字串時 fallback 為登入名稱，並寫回 localStorage 讓下次直接帶上次選擇。
+      const trimmedInput = sanitizeDisplayName(values.username);
+      const effectiveDisplayName = trimmedInput.length > 0 ? trimmedInput : loginDisplayName;
+      writeStoredMeetDisplayName(trimmedInput);
+      const normalized: LocalUserChoices = { ...values, username: effectiveDisplayName };
+      setPreJoinChoices(normalized);
+      const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
+      url.searchParams.append('roomName', props.roomName);
+      url.searchParams.append('listenLanguage', readStoredListenLanguage());
+      // #103：把「我說的語言」一起送到 token metadata，Translator Agent 會依此決定
+      // OpenAI Realtime Translation 的目標方向（zh-TW → id-ID 或反向）。
+      url.searchParams.append('speakLanguage', readStoredSpeakLanguage());
+      url.searchParams.append('displayName', effectiveDisplayName);
+      if (props.region) {
+        url.searchParams.append('region', props.region);
+      }
+      const connectionDetailsResp = await fetch(url.toString(), { credentials: 'include' });
+      if (connectionDetailsResp.status === 401) {
+        router.replace('/');
+        return;
+      }
+      if (!connectionDetailsResp.ok) {
+        const t = await connectionDetailsResp.text();
+        throw new Error(t || `HTTP ${connectionDetailsResp.status}`);
+      }
+      const connectionDetailsData = (await connectionDetailsResp.json()) as ConnectionDetails;
+      setConnectionDetails(connectionDetailsData);
+      // PreJoin 完成才送 telemetry，避免使用者按 join 但 server 拒絕時也記到 metric。
+      emitDisplayNamePreJoinSet({ length: effectiveDisplayName.length });
+    },
+    [loginDisplayName, props.roomName, props.region, router],
+  );
 
   const handlePreJoinError = React.useCallback((e: unknown) => console.error(e), []);
 
@@ -215,7 +234,10 @@ export function PageClientImpl(props: {
 
   if (booting || (meetAuth && props.roomName !== meetAuth.defaultRoomName)) {
     return (
-      <main data-lk-theme="default" style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
+      <main
+        data-lk-theme="default"
+        style={{ display: 'grid', placeItems: 'center', height: '100%' }}
+      >
         <p style={{ color: '#e2e8f0' }}>{zhTW.common.loading}</p>
       </main>
     );
@@ -225,28 +247,34 @@ export function PageClientImpl(props: {
     return null;
   }
 
-  const agentLine = `Translator Agent 預設只加入伺服器 env 的 TARGET_ROOM（建議「${meetAuth.agentTargetRoom}」）；此頁固定房：${meetAuth.defaultRoomName}；E2EE 預設啟用。`;
+  /** 進房後隱藏：避免與 AI 面板「正在講話」等頂部 UI 重疊；PreJoin／連線前仍顯示。 */
+  const showAgentLineBanner = connectionDetails === undefined || preJoinChoices === undefined;
+  const agentLinePrefix = `Translator Agent 預設只加入伺服器 env 的 TARGET_ROOM（建議「${meetAuth.agentTargetRoom}」）；此頁固定房：${meetAuth.defaultRoomName}；`;
 
   return (
     <MeetAuthContext.Provider value={meetAuth}>
       <main data-lk-theme="default" style={{ height: '100%', position: 'relative' }}>
-        <p
-          style={{
-            position: 'absolute',
-            top: 8,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            zIndex: 5,
-            fontSize: 11,
-            opacity: 0.8,
-            maxWidth: 'min(96vw, 720px)',
-            textAlign: 'center',
-            color: '#cbd5e1',
-            pointerEvents: 'none',
-          }}
-        >
-          {agentLine}
-        </p>
+        {showAgentLineBanner && (
+          <p
+            className="lk-meet-agent-line-banner"
+            style={{
+              position: 'absolute',
+              top: 8,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 5,
+              fontSize: 11,
+              opacity: 0.8,
+              maxWidth: 'min(96vw, 720px)',
+              textAlign: 'center',
+              color: '#cbd5e1',
+              pointerEvents: 'none',
+            }}
+          >
+            {agentLinePrefix}
+            <span className="lk-meet-agent-line-banner__e2ee">E2EE 預設啟用</span>。
+          </p>
+        )}
         {connectionDetails === undefined || preJoinChoices === undefined ? (
           <div style={{ display: 'grid', placeItems: 'center', height: '100%' }}>
             <PreJoinUsernameHintShell
@@ -304,6 +332,8 @@ function VideoConferenceComponent(props: {
 
   const [e2eeSetupComplete, setE2eeSetupComplete] = React.useState(false);
 
+  const [micAudioConstraints] = useMicAudioConstraints();
+
   const roomOptions = React.useMemo((): RoomOptions => {
     let videoCodec: VideoCodec | undefined = props.options.codec ? props.options.codec : 'vp9';
     if (e2eeEnabled && (videoCodec === 'av1' || videoCodec === 'vp9')) {
@@ -326,6 +356,11 @@ function VideoConferenceComponent(props: {
       publishDefaults: publishDefaults,
       audioCaptureDefaults: {
         deviceId: props.userChoices.audioDeviceId ?? undefined,
+        // #102 follow-up：實測 dump WAV 統計後得到口譯場景最佳預設（見 useMicAudioConstraints）。
+        // 使用者可在 AI 面板「進階音訊」覆蓋；改完需關 mic 再開才會生效。
+        echoCancellation: micAudioConstraints.echoCancellation,
+        autoGainControl: micAudioConstraints.autoGainControl,
+        noiseSuppression: micAudioConstraints.noiseSuppression,
       },
       adaptiveStream: true,
       dynacast: true,
@@ -340,6 +375,7 @@ function VideoConferenceComponent(props: {
     e2eeEnabled,
     keyProvider,
     worker,
+    micAudioConstraints,
   ]);
 
   // 單一 Room 實例沿用至卸載；不把 roomOptions 列入依賴以免裝置變更時重造 Room。
@@ -354,11 +390,17 @@ function VideoConferenceComponent(props: {
 
   const router = useRouter();
   const [deviceNotice, setDeviceNotice] = React.useState<string | null>(null);
+  /** #102 follow-up：LiveKit 信令連線（含一次自動 retry）最終失敗時顯示。 */
+  const [connectFatal, setConnectFatal] = React.useState<string | null>(null);
   const handleOnLeave = React.useCallback(() => router.push('/'), [router]);
   const classifyMediaError = React.useCallback((error: Error): string | null => {
     const name = (error as DOMException | undefined)?.name ?? '';
     const msg = (error.message ?? '').toLowerCase();
-    if (name === 'NotFoundError' || msg.includes('requested device not found') || msg.includes('not found')) {
+    if (
+      name === 'NotFoundError' ||
+      msg.includes('requested device not found') ||
+      msg.includes('not found')
+    ) {
       return zhTW.room.deviceNotFound;
     }
     if (name === 'NotAllowedError' || msg.includes('permission')) {
@@ -461,15 +503,16 @@ function VideoConferenceComponent(props: {
     room.on(RoomEvent.MediaDevicesError, handleError);
 
     if (e2eeSetupComplete) {
-      room
-        .connect(
-          props.connectionDetails.serverUrl,
-          props.connectionDetails.participantToken,
-          connectOptions,
-        )
-        .catch((error) => {
-          handleError(error);
-        });
+      connectRoomWithRetry(
+        room,
+        props.connectionDetails.serverUrl,
+        props.connectionDetails.participantToken,
+        connectOptions,
+      ).catch((error: unknown) => {
+        const err = error instanceof Error ? error : new Error(String(error));
+        console.error('[lk-connect] all retries exhausted', err);
+        setConnectFatal(err.message || 'unknown');
+      });
       if (props.userChoices.videoEnabled) {
         room.localParticipant.setCameraEnabled(true).catch((error) => {
           handleError(error);
@@ -507,6 +550,84 @@ function VideoConferenceComponent(props: {
 
   return (
     <div className="lk-room-container">
+      {connectFatal ? (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="lk-connect-fatal-title"
+          data-testid="lk-connect-fatal"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 2000,
+            background: 'rgba(0,0,0,0.62)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 480,
+              width: '100%',
+              background: '#1a1c23',
+              border: '1px solid rgba(248,113,113,0.7)',
+              borderRadius: 12,
+              padding: '18px 20px',
+              color: '#f8fafc',
+              lineHeight: 1.55,
+              boxShadow: '0 18px 38px rgba(0,0,0,0.55)',
+            }}
+          >
+            <div
+              id="lk-connect-fatal-title"
+              style={{ fontSize: 16, fontWeight: 700, color: '#fecaca', marginBottom: 8 }}
+            >
+              {zhTW.room.connectFailedTitle}
+            </div>
+            <div style={{ fontSize: 13, color: '#e2e8f0', marginBottom: 14 }}>
+              {zhTW.room.connectFailedBody(connectFatal)}
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setConnectFatal(null)}
+                style={{
+                  background: 'transparent',
+                  color: '#cbd5e1',
+                  border: '1px solid rgba(148,163,184,0.5)',
+                  borderRadius: 6,
+                  padding: '6px 12px',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                }}
+              >
+                {zhTW.room.connectFailedDismiss}
+              </button>
+              <button
+                type="button"
+                data-testid="lk-connect-fatal-reload"
+                onClick={() => {
+                  if (typeof window !== 'undefined') window.location.reload();
+                }}
+                style={{
+                  background: '#dc2626',
+                  color: '#fff',
+                  border: '1px solid #ef4444',
+                  borderRadius: 6,
+                  padding: '6px 14px',
+                  cursor: 'pointer',
+                  fontSize: 13,
+                  fontWeight: 600,
+                }}
+              >
+                {zhTW.room.connectFailedReload}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {deviceNotice ? (
         <div
           role="status"

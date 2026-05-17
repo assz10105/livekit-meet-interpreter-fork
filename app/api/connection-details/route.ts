@@ -2,7 +2,12 @@ import { randomString } from '@/lib/client-utils';
 import { isSecureRequest } from '@/lib/server/authHttp';
 import { getDefaultRoomName } from '@/lib/server/defaultRoom';
 import { getLiveKitURL } from '@/lib/getLiveKitURL';
-import { normalizeListenLanguage, PARTICIPANT_LISTEN_LANGUAGE_METADATA_KEY } from '@/lib/interpreter/listenLanguage';
+import {
+  normalizeListenLanguage,
+  normalizeSpeakLanguage,
+  PARTICIPANT_LISTEN_LANGUAGE_METADATA_KEY,
+  PARTICIPANT_SPEAK_LANGUAGE_METADATA_KEY,
+} from '@/lib/interpreter/listenLanguage';
 import { getAuthUser } from '@/lib/server/requireOwner';
 import { ConnectionDetails } from '@/lib/types';
 import { AccessToken, AccessTokenOptions, VideoGrant } from 'livekit-server-sdk';
@@ -23,7 +28,15 @@ export async function GET(request: NextRequest) {
 
     const roomName = request.nextUrl.searchParams.get('roomName');
     const region = request.nextUrl.searchParams.get('region');
-    const listenLanguage = normalizeListenLanguage(request.nextUrl.searchParams.get('listenLanguage'));
+    const listenLanguage = normalizeListenLanguage(
+      request.nextUrl.searchParams.get('listenLanguage'),
+    );
+    // #103：speakLanguage 與 listenLanguage 分流；前者是「我說的」（決定 Agent 的翻譯
+    // 目標方向），後者是「我聽的」（決定字幕顯示方向）。預設 zh-TW，與 Agent env
+    // `INTERPRETER_SOURCE_LANGUAGE` 預設一致。
+    const speakLanguage = normalizeSpeakLanguage(
+      request.nextUrl.searchParams.get('speakLanguage'),
+    );
     const rawDisplayNameParam = request.nextUrl.searchParams.get('displayName');
     if (!livekitUrl) {
       throw new Error('LIVEKIT_URL is not defined');
@@ -63,6 +76,9 @@ export async function GET(request: NextRequest) {
       displayName,
       username: user.username,
       [PARTICIPANT_LISTEN_LANGUAGE_METADATA_KEY]: listenLanguage,
+      // #103：speak 欄位放在 listen 之後，既有 metadata 解析測試只 deep-equal
+      // 不檢順序，這個位置不會破壞 `auth-connection-details.test.ts`。
+      [PARTICIPANT_SPEAK_LANGUAGE_METADATA_KEY]: speakLanguage,
     });
 
     const participantToken = await createParticipantToken(
