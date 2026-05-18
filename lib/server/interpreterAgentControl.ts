@@ -1,4 +1,4 @@
-import { spawn, type SpawnOptionsWithoutStdio } from 'node:child_process';
+import { execFileSync, spawn, type SpawnOptionsWithoutStdio } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -31,6 +31,40 @@ export type AgentControlResult = {
 const STATUS_TIMEOUT_MS = 10_000;
 const ACTION_TIMEOUT_MS = 60_000;
 const MAX_LOG_BYTES = 16 * 1024;
+const DOCKER_CLI_CHECK_TIMEOUT_MS = 2_000;
+
+const DOCKER_COMPOSE_UNAVAILABLE_DETAIL =
+  '目前環境有 docker-compose.yml，但容器內找不到可用的 docker / docker compose CLI。' +
+  ' Linux staging 請確認 deploy/linux/docker-compose.yml 已掛 /var/run/docker.sock 並執行 deploy/linux/restart.sh 重建 meet。' +
+  ' 或改由 SSH 在 host 執行：docker compose -f deploy/linux/docker-compose.yml restart translator-agent';
+
+type DockerCliCheckFn = () => boolean;
+let dockerCliCheckImpl: DockerCliCheckFn = realDockerCliAvailable;
+
+function realDockerCliAvailable(): boolean {
+  try {
+    execFileSync('docker', ['--version'], {
+      timeout: DOCKER_CLI_CHECK_TIMEOUT_MS,
+      stdio: 'ignore',
+    });
+    execFileSync('docker', ['compose', 'version'], {
+      timeout: DOCKER_CLI_CHECK_TIMEOUT_MS,
+      stdio: 'ignore',
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** 測試用：覆寫 docker CLI 可用性檢查。傳 null 還原預設。 */
+export function __setDockerCliCheckForTesting(fn: DockerCliCheckFn | null): () => void {
+  const prev = dockerCliCheckImpl;
+  dockerCliCheckImpl = fn ?? realDockerCliAvailable;
+  return () => {
+    dockerCliCheckImpl = prev;
+  };
+}
 
 /** 名稱以這些前綴開頭的環境變數，值都會被遮罩成 `***`。 */
 const MASKED_ENV_NAMES = [
@@ -112,6 +146,12 @@ export function detectRuntime(): AgentRuntimeInfo {
   }
 
   if (process.platform !== 'win32' && existsSync(composeFile)) {
+    if (!dockerCliCheckImpl()) {
+      return {
+        kind: 'unsupported',
+        detail: DOCKER_COMPOSE_UNAVAILABLE_DETAIL,
+      };
+    }
     return {
       kind: 'linux-compose',
       detail: 'Linux + docker compose（translator-agent service）',
@@ -163,10 +203,20 @@ function readWindowsLogTail(labRoot: string): string {
   return tailString(combined.trim(), MAX_LOG_BYTES);
 }
 
-type SpawnResult = { code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string; timedOut: boolean };
+type SpawnResult = {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+};
 
 type RunProcessOptions = SpawnOptionsWithoutStdio & { timeoutMs: number };
-type RunProcessFn = (cmd: string, args: readonly string[], options: RunProcessOptions) => Promise<SpawnResult>;
+type RunProcessFn = (
+  cmd: string,
+  args: readonly string[],
+  options: RunProcessOptions,
+) => Promise<SpawnResult>;
 
 let runProcessImpl: RunProcessFn = realRunProcess;
 
@@ -190,7 +240,11 @@ export function __setRuntimeForTesting(info: AgentRuntimeInfo | null): () => voi
   };
 }
 
-function runProcess(cmd: string, args: readonly string[], options: RunProcessOptions): Promise<SpawnResult> {
+function runProcess(
+  cmd: string,
+  args: readonly string[],
+  options: RunProcessOptions,
+): Promise<SpawnResult> {
   return runProcessImpl(cmd, args, options);
 }
 
@@ -235,7 +289,13 @@ async function realRunProcess(
     });
     child.on('error', (err) => {
       clearTimeout(timer);
-      resolve({ code: 1, signal: null, stdout, stderr: stderr + `\n[spawn error] ${err.message}`, timedOut });
+      resolve({
+        code: 1,
+        signal: null,
+        stdout,
+        stderr: stderr + `\n[spawn error] ${err.message}`,
+        timedOut,
+      });
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
@@ -244,7 +304,10 @@ async function realRunProcess(
   });
 }
 
-async function controlWindowsLocal(action: AgentAction, info: AgentRuntimeInfo): Promise<AgentControlResult> {
+async function controlWindowsLocal(
+  action: AgentAction,
+  info: AgentRuntimeInfo,
+): Promise<AgentControlResult> {
   const labRoot = info.root!;
   const scriptMap: Record<AgentAction, string> = {
     start: 'start-translator-agent.ps1',
@@ -289,7 +352,10 @@ async function controlWindowsLocal(action: AgentAction, info: AgentRuntimeInfo):
   };
 }
 
-async function controlLinuxCompose(action: AgentAction, info: AgentRuntimeInfo): Promise<AgentControlResult> {
+async function controlLinuxCompose(
+  action: AgentAction,
+  info: AgentRuntimeInfo,
+): Promise<AgentControlResult> {
   const composeDir = info.root!;
   const composeArgs = ['compose', '-f', 'docker-compose.yml'];
   const argsByAction: Record<AgentAction, string[]> = {
@@ -303,14 +369,22 @@ async function controlLinuxCompose(action: AgentAction, info: AgentRuntimeInfo):
     cwd: composeDir,
     timeoutMs: action === 'status' ? STATUS_TIMEOUT_MS : ACTION_TIMEOUT_MS,
   });
-  const ps = await runProcess('docker', [...composeArgs, 'ps', '--format', 'json', 'translator-agent'], {
-    cwd: composeDir,
-    timeoutMs: STATUS_TIMEOUT_MS,
-  });
-  const logs = await runProcess('docker', [...composeArgs, 'logs', '--tail', '80', 'translator-agent'], {
-    cwd: composeDir,
-    timeoutMs: STATUS_TIMEOUT_MS,
-  });
+  const ps = await runProcess(
+    'docker',
+    [...composeArgs, 'ps', '--format', 'json', 'translator-agent'],
+    {
+      cwd: composeDir,
+      timeoutMs: STATUS_TIMEOUT_MS,
+    },
+  );
+  const logs = await runProcess(
+    'docker',
+    [...composeArgs, 'logs', '--tail', '80', 'translator-agent'],
+    {
+      cwd: composeDir,
+      timeoutMs: STATUS_TIMEOUT_MS,
+    },
+  );
 
   let running = false;
   try {

@@ -1,8 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  __setDockerCliCheckForTesting,
   __setRunProcessForTesting,
   __setRuntimeForTesting,
+  detectRuntime,
   performAgentAction,
   type AgentAction,
   type AgentRuntimeInfo,
@@ -33,7 +38,9 @@ describe('interpreterAgentControl: linux-compose 分支', () => {
   let resetRuntime: () => void;
 
   function buildFakeRun(
-    handlers: Partial<Record<string, () => { stdout?: string; stderr?: string; code?: number; timedOut?: boolean }>>,
+    handlers: Partial<
+      Record<string, () => { stdout?: string; stderr?: string; code?: number; timedOut?: boolean }>
+    >,
   ): FakeRunFn {
     return async (cmd, args, options) => {
       calls.push({ cmd, args, cwd: options.cwd, timeoutMs: options.timeoutMs });
@@ -204,6 +211,100 @@ describe('interpreterAgentControl: linux-compose 分支', () => {
 
   it('未知 action 應丟錯', async () => {
     await expect(performAgentAction('boom' as AgentAction)).rejects.toThrow(/unknown_action/);
+  });
+
+  // #110：Meet 跑在 container 內、若沒掛 docker.sock + 裝 docker CLI，spawn('docker')
+  // 會回 ENOENT。realRunProcess 對 child.on('error') 會把錯誤塞進 stderr 並 code=1，
+  // 這條 negative test 確保使用者按重啟時 UI 仍能拿到非 200 結果（ok=false、訊息含
+  // ENOENT），而不是 silent 假裝成功。
+  it('docker CLI 不存在（ENOENT）→ ok=false、訊息保留 spawn error 給 UI 顯示', async () => {
+    setHandlers({
+      'docker compose -f docker-compose.yml restart translator-agent': () => ({
+        code: 1,
+        stderr: '\n[spawn error] spawn docker ENOENT',
+      }),
+      'docker compose -f docker-compose.yml ps --format json translator-agent': () => ({
+        code: 1,
+        stderr: '\n[spawn error] spawn docker ENOENT',
+      }),
+      'docker compose -f docker-compose.yml logs --tail 80 translator-agent': () => ({
+        code: 1,
+        stderr: '\n[spawn error] spawn docker ENOENT',
+      }),
+    });
+
+    const result = await performAgentAction('restart');
+    expect(result.ok).toBe(false);
+    expect(result.running).toBe(false);
+    expect(result.runtime.kind).toBe('linux-compose');
+    expect(result.message).toContain('docker compose -f docker-compose.yml restart translator-agent');
+    expect(result.message).toContain('spawn docker ENOENT');
+    expect(result.logTail).toContain('spawn docker ENOENT');
+  });
+});
+
+describe('interpreterAgentControl: detectRuntime docker CLI smoke (#110)', () => {
+  let tmpLab: string;
+  const prevEnv: Record<string, string | undefined> = {};
+  let resetDockerCheck: (() => void) | undefined;
+  let platformSpy: ReturnType<typeof vi.spyOn> | undefined;
+
+  function setEnv(key: string, value: string) {
+    if (!(key in prevEnv)) prevEnv[key] = process.env[key];
+    process.env[key] = value;
+  }
+
+  beforeEach(() => {
+    platformSpy = vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    tmpLab = mkdtempSync(path.join(tmpdir(), 'meet-agent-docker-check-'));
+    setEnv('LIVEKIT_INTERPRETER_LAB_ROOT', tmpLab);
+    const composeDir = path.join(tmpLab, 'deploy', 'linux');
+    mkdirSync(composeDir, { recursive: true });
+    writeFileSync(path.join(composeDir, 'docker-compose.yml'), 'services: {}\n', 'utf8');
+  });
+
+  afterEach(() => {
+    platformSpy?.mockRestore();
+    platformSpy = undefined;
+    resetDockerCheck?.();
+    resetDockerCheck = undefined;
+    rmSync(tmpLab, { recursive: true, force: true });
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  it('compose 存在但 docker CLI 不可用 → detectRuntime 為 unsupported', () => {
+    resetDockerCheck = __setDockerCliCheckForTesting(() => false);
+    const runtime = detectRuntime();
+    expect(runtime.kind).toBe('unsupported');
+    expect(runtime.detail).toContain('docker / docker compose CLI');
+  });
+
+  it('compose 存在但 docker CLI 不可用 → performAgentAction 不呼叫 runProcess', async () => {
+    resetDockerCheck = __setDockerCliCheckForTesting(() => false);
+    let called = false;
+    const runReset = __setRunProcessForTesting(async () => {
+      called = true;
+      return { code: 0, signal: null, stdout: '', stderr: '', timedOut: false };
+    });
+    try {
+      const result = await performAgentAction('restart');
+      expect(result.ok).toBe(false);
+      expect(result.runtime.kind).toBe('unsupported');
+      expect(result.message).toContain('docker / docker compose CLI');
+      expect(called).toBe(false);
+    } finally {
+      runReset();
+    }
+  });
+
+  it('docker CLI 可用（mock）→ detectRuntime 為 linux-compose', () => {
+    resetDockerCheck = __setDockerCliCheckForTesting(() => true);
+    const runtime = detectRuntime();
+    expect(runtime.kind).toBe('linux-compose');
+    expect(runtime.root).toBe(path.join(tmpLab, 'deploy', 'linux'));
   });
 });
 
