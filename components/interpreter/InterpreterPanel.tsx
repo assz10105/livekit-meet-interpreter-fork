@@ -1,7 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { useSafeFetch, useSafeMutation } from '@/hooks/useSafeFetch';
+import { useInterpreterPublicSettings } from '@/components/interpreter/InterpreterPublicSettingsContext';
+import { useSafeMutation } from '@/hooks/useSafeFetch';
 import {
   getAgentDisplayLabel,
   getAgentTone,
@@ -16,19 +17,32 @@ import {
   type PublicSettings,
 } from '@/components/interpreter/InterpreterSettingsForm';
 import { InterpreterTranscriptsSection } from '@/components/interpreter/InterpreterTranscriptsSection';
+import { MicAudioConstraintsPanel } from '@/components/interpreter/MicAudioConstraintsPanel';
 import { AgentControlPanel } from '@/components/interpreter/AgentControlPanel';
 import {
   InterpreterListenLanguagePicker,
   type InterpreterListenLanguageParticipant,
 } from '@/components/interpreter/InterpreterListenLanguagePicker';
+import { InterpreterSpeakLanguagePicker } from '@/components/interpreter/InterpreterSpeakLanguagePicker';
 import { MeetMembersTab } from '@/components/meet/MeetMembersTab';
 import { MeetVersionFooter } from '@/components/meet/MeetVersionFooter';
 import { useMeetAuth } from '@/components/meet/MeetAuthContext';
 import { TranscriptList } from '@/components/interpreter/TranscriptList';
 import { InterpreterTextTranslator } from '@/components/interpreter/InterpreterTextTranslator';
+import {
+  InterpreterRoomDeploymentSummary,
+  shouldShowRoomDeploymentSummary,
+} from '@/components/interpreter/InterpreterRoomDeploymentSummary';
+import { InterpreterBillingNotice } from '@/components/interpreter/InterpreterBillingNotice';
+import { useInterpreterUsagePublicOptional } from '@/components/interpreter/InterpreterUsagePublicContext';
 import type { TextTranslationEntry, TranscriptEntry } from '@/lib/interpreter/types';
 import type { PublishLocalTextTranslationInput } from '@/hooks/useInterpreterMessages';
 import { useNowEverySecond } from '@/hooks/useNowEverySecond';
+import { useInterpreterAgentMicPublished } from '@/hooks/useInterpreterAgentMicPublished';
+import {
+  computeInterpreterMicMismatch,
+  getInterpreterMicMismatchHint,
+} from '@/lib/interpreter/interpreterAgentMic';
 import type { Participant } from 'livekit-client';
 
 type Tab =
@@ -78,7 +92,11 @@ function StatusCard(props: {
       {props.detail && <div className="lk-status-card__detail">{props.detail}</div>}
       {props.hint && <div className="lk-status-card__hint">{props.hint}</div>}
       {props.action && (
-        <button type="button" className={`${buttonToneClass} lk-status-card__action`} onClick={props.action.onClick}>
+        <button
+          type="button"
+          className={`${buttonToneClass} lk-status-card__action`}
+          onClick={props.action.onClick}
+        >
           {props.action.label}
         </button>
       )}
@@ -118,6 +136,7 @@ export function InterpreterPanel(props: {
   open: boolean;
   onClose: () => void;
   entries: TranscriptEntry[];
+  partialEntry?: TranscriptEntry | null;
   onClearDisplay?: () => void;
   agentWireStatus?: AgentDisplayStatus;
   agentStatusDetail?: string;
@@ -136,6 +155,8 @@ export function InterpreterPanel(props: {
   textEntries?: TextTranslationEntry[];
   /** #87：本機送出打字翻譯後 server→broadcast 的 helper。 */
   publishLocalTextTranslation?: (input: PublishLocalTextTranslationInput) => Promise<void>;
+  /** 父層遞增時切到「用量與成本」分頁（例如控制列計費 chip 點擊）（#91）。 */
+  openToUsageNonce?: number;
 }) {
   const meetAuth = useMeetAuth();
   const isOwner = meetAuth?.user.role === 'owner';
@@ -143,24 +164,27 @@ export function InterpreterPanel(props: {
   const agentTarget = meetAuth?.agentTargetRoom ?? fixedRoomName;
 
   const [activeTab, setActiveTab] = React.useState<Tab>('subtitles');
-  const settingsState = useSafeFetch<PublicSettings>('/api/interpreter/settings/public', {
-    credentials: 'include',
-  });
+  const settingsState = useInterpreterPublicSettings();
+  React.useEffect(() => {
+    if (props.openToUsageNonce == null || props.openToUsageNonce <= 0) return;
+    setActiveTab('usage');
+  }, [props.openToUsageNonce]);
   const subtitleToggle = useSafeMutation();
   const audioToggle = useSafeMutation();
 
   const isDev = process.env.NODE_ENV === 'development';
+  const showRoomDeploymentSummary =
+    !!meetAuth && shouldShowRoomDeploymentSummary(isOwner, process.env.NODE_ENV);
   const liveCount = props.entries.length + (props.hasPartial ? 1 : 0);
 
   const settings = settingsState.data;
   const agentStatus = props.agentWireStatus;
+  const usageShared = useInterpreterUsagePublicOptional();
+  const estTwdDay = usageShared?.data?.estTwdDay;
+  const agentMicState = useInterpreterAgentMicPublished();
 
   const togglePref = React.useCallback(
-    async (
-      key: PrefKey,
-      next: boolean,
-      mutation: ReturnType<typeof useSafeMutation>,
-    ) => {
+    async (key: PrefKey, next: boolean, mutation: ReturnType<typeof useSafeMutation>) => {
       if (!settings) return;
       const result = await mutation.run(
         async (signal) => {
@@ -169,6 +193,7 @@ export function InterpreterPanel(props: {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ [key]: next }),
             signal,
+            credentials: 'include',
           });
           if (!res.ok) {
             let message = `HTTP ${res.status}`;
@@ -182,34 +207,39 @@ export function InterpreterPanel(props: {
           }
           return res;
         },
-        { successMessage: next ? '已啟用，狀態同步中…' : '已停用，狀態同步中…' },
+        // 訊息要明確「動作完成」，不要殘留「同步中」字樣讓使用者以為按鈕還在 loading；
+        // `useSafeMutation` 預設會在 4 秒後自動把 info 清掉。
+        { successMessage: next ? '已啟用 ✓' : '已停用 ✓' },
       );
-      if (result) await settingsState.refresh();
+      if (!result) return;
+      try {
+        await settingsState.refresh();
+      } catch (err) {
+        // `useSafeFetch.refresh` 內部已 swallow error，但保險起見再包一層，避免外層 onClick 不小心收到 unhandled rejection。
+        console.warn(
+          '[interpreter] 偏好設定儲存後 refresh 失敗',
+          err instanceof Error ? err.message : err,
+        );
+      }
     },
     [settings, settingsState],
   );
 
   // 衍生 OpenAI Key 狀態（只描述 key 本身，不混入 Agent 連線）
   const keyTone: Tone = settings ? (settings.openaiKeyConfigured ? 'ok' : 'error') : 'info';
-  const keyValue = settings
-    ? settings.openaiKeyConfigured
-      ? '已設定'
-      : '未設定'
-    : '載入中…';
+  const keyValue = settings ? (settings.openaiKeyConfigured ? '已設定' : '未設定') : '載入中…';
   const keyDetail = settings?.openaiKeyConfigured
     ? settings.maskedOpenAIKey || ''
     : settings
       ? '未設定 OpenAI Key 將無法翻譯'
       : '';
-  const keyHint = settings && !settings.openaiKeyConfigured
-    ? '到「AI 設定」分頁輸入 sk- 開頭的 Key'
-    : undefined;
+  const keyHint =
+    settings && !settings.openaiKeyConfigured ? '到「AI 設定」分頁輸入 sk- 開頭的 Key' : undefined;
 
   // Agent 狀態：只看 LiveKit data channel 是否收到 translator-agent 的訊號。
   // 與 OpenAI Key 是否設定**無關**——key 已存在不代表 agent 服務已啟動並加入房間。
   const keyConfigured = settings?.openaiKeyConfigured ?? false;
-  const agentMissing =
-    !agentStatus || agentStatus === 'disabled' || agentStatus === 'offline';
+  const agentMissing = !agentStatus || agentStatus === 'disabled' || agentStatus === 'offline';
   const agentTone: Tone = getAgentTone(agentStatus);
   const agentValue = agentMissing
     ? keyConfigured
@@ -217,13 +247,21 @@ export function InterpreterPanel(props: {
       : 'AI 口譯員：未設定（缺 OpenAI Key）'
     : getAgentDisplayLabel(agentStatus, props.agentStatusDetail);
   const agentDetail =
-    agentStatus === 'listening' || agentStatus === 'translating' || agentStatus === 'speaking'
+    agentStatus === 'listening' ||
+    agentStatus === 'translating' ||
+    agentStatus === 'speaking' ||
+    agentStatus === 'source_transcript_missing' ||
+    agentStatus === 'source_silence' ||
+    agentStatus === 'mic_overload'
       ? `已收到 ${liveCount} 筆字幕事件`
       : agentStatus === 'connecting'
         ? '正在等待 Translator Agent 連線…'
-        : agentStatus === 'error'
-          ? props.agentStatusDetail || 'Agent 回報錯誤，請查看 Agent log'
-          : '本房間尚未收到 translator-agent 訊號';
+        : agentStatus === 'idle'
+          ? props.agentStatusDetail ||
+            'OpenAI 已待機（房間目前無人發言，下一次有效發言會自動重新連線）'
+          : agentStatus === 'error'
+            ? props.agentStatusDetail || 'Agent 回報錯誤，請查看 Agent log'
+            : '本房間尚未收到 translator-agent 訊號';
   const agentHint =
     agentStatus === 'error'
       ? '請查看 Agent log 或重新啟動 translator-agent'
@@ -257,17 +295,39 @@ export function InterpreterPanel(props: {
 
   // 翻譯語音
   const audioEnabled = settings?.enableTranslatedAudio ?? false;
-  const audioTone: Tone = audioEnabled ? 'ok' : 'info';
-  const audioValue = audioEnabled ? '已啟用' : '預設關閉';
+  // #99 follow-up：Translator Agent 的 LiveKit token 是 process 啟動瞬間依
+  // `enableTranslatedAudio` 決定 `can_publish` / `can_publish_sources=microphone`；
+  // 切換此 toggle 後必須按 AGENT 控制的「重啟 Agent」才會生效，否則 LiveKit 會把
+  // translator-agent 畫成「無 mic／鎖頭」即使 UI 顯示已啟用。
+  // #100：直接從 LiveKit 房間偵測 translator-agent 是否真的發布了翻譯 mic；不一致時改紅燈。
+  const micMismatch = computeInterpreterMicMismatch(
+    audioEnabled,
+    agentStatus,
+    agentMicState,
+  );
+  const audioTone: Tone = micMismatch ? 'error' : audioEnabled ? 'ok' : 'info';
+  const audioValue = micMismatch ? '未發布翻譯音訊' : audioEnabled ? '已啟用' : '預設關閉';
+  const audioRestartHint = isOwner
+    ? '切換此開關後請按下方 AGENT 控制的「重啟 Agent」才會在 LiveKit 真正生效，否則 Translator Agent 仍顯示鎖頭。'
+    : null;
+  // #103：MVP 階段只保證雙向字幕；語音翻譯保留給 Phase 2，房主仍可手動開但要明確
+  // 告知可能不穩定，避免使用者誤以為已正式上線。
+  const audioMvpPhaseHint = '目前 MVP 僅支援即時字幕；語音翻譯為 Phase 2，啟用後可能不穩定。';
   const audioHint = audioToggle.error
     ? `語音翻譯開關失敗：${audioToggle.error}`
-    : audioToggle.info
-      ? audioToggle.info
-      : audioEnabled
-        ? '可能與原音重疊，建議使用耳機'
-        : isOwner
-          ? '按右側按鈕直接啟用，Agent 連線後會發布翻譯音訊'
-          : '翻譯語音由房主控制。';
+    : micMismatch
+      ? getInterpreterMicMismatchHint(isOwner)
+      : audioToggle.info
+        ? audioRestartHint
+          ? `${audioToggle.info}（${audioRestartHint}）${audioMvpPhaseHint}`
+          : `${audioToggle.info}（${audioMvpPhaseHint}）`
+        : audioEnabled
+          ? audioRestartHint
+            ? `你講話時本機不播放翻譯語音，避免重複收音；聽他人翻譯仍建議耳機。${audioRestartHint}${audioMvpPhaseHint}`
+            : `你講話時本機不播放翻譯語音，避免重複收音；聽他人翻譯仍建議耳機。${audioMvpPhaseHint}`
+          : isOwner
+            ? `按右側按鈕直接啟用。${audioRestartHint ?? ''}${audioMvpPhaseHint}`
+            : `翻譯語音由房主控制。${audioMvpPhaseHint}`;
 
   const textEntriesCount = props.textEntries?.length ?? 0;
 
@@ -297,7 +357,9 @@ export function InterpreterPanel(props: {
             id: 'settings' as const,
             label: TAB_LABEL.settings,
             badge:
-              settings && !settings.openaiKeyConfigured ? { text: '!', tone: 'error' as const } : undefined,
+              settings && !settings.openaiKeyConfigured
+                ? { text: '!', tone: 'error' as const }
+                : undefined,
           },
         ] as const)
       : []),
@@ -389,6 +451,22 @@ export function InterpreterPanel(props: {
             );
           })()}
 
+          <InterpreterBillingNotice
+            isOwner={isOwner}
+            agentStatus={agentStatus}
+            onJumpToUsage={() => setActiveTab('usage')}
+            estTwdDay={estTwdDay}
+            enableSubtitles={subtitleEnabled}
+            enableTranslatedAudio={audioEnabled}
+          />
+
+          {showRoomDeploymentSummary && (
+            <InterpreterRoomDeploymentSummary
+              fixedRoomName={fixedRoomName}
+              agentTargetRoom={agentTarget}
+            />
+          )}
+
           <div className="lk-interpreter-panel__tabs-bleed">
             <div className="lk-interpreter-panel__tabs" role="tablist" aria-label="AI 控制面板分頁">
               {tabs.map((t) => {
@@ -439,151 +517,160 @@ export function InterpreterPanel(props: {
           aria-labelledby={`lk-interpreter-tab-${activeTab}`}
           className="lk-interpreter-panel__tabpanel"
         >
-        {activeTab === 'subtitles' && (
-          <>
-            <InterpreterListenLanguagePicker localParticipant={props.localParticipant} />
-            <div className="lk-interpreter-panel__status-grid">
-              <StatusCard
-                label="OPENAI KEY"
-                value={keyValue}
-                detail={keyDetail}
-                hint={keyHint}
-                tone={keyTone}
-                action={
-                  !settings?.openaiKeyConfigured && settings && isOwner
-                    ? { label: '前往設定', onClick: () => setActiveTab('settings'), tone: 'warn' }
-                    : undefined
-                }
-              />
-              <StatusCard
-                label="AGENT 狀態"
-                value={agentValue}
-                detail={agentDetail}
-                hint={agentHint}
-                tone={agentTone}
-                footer={
-                  <AgentHealthFooter
-                    lastSeenAt={props.agentLastSeenAt}
-                    hasSignal={!agentMissing}
-                  />
-                }
-              />
-              <StatusCard
-                label="字幕"
-                value={subtitleValue}
-                hint={subtitleHint}
-                tone={subtitleTone}
-                action={
-                  settings && isOwner
-                    ? subtitleEnabled
-                      ? {
-                          label: subtitleToggle.loading ? '停用中…' : '停用字幕',
-                          onClick: () => void togglePref('enableSubtitles', false, subtitleToggle),
-                          tone: 'info',
-                        }
-                      : {
-                          label: subtitleToggle.loading ? '啟用中…' : '一鍵啟用字幕',
-                          onClick: () => void togglePref('enableSubtitles', true, subtitleToggle),
-                          tone: 'warn',
-                        }
-                    : undefined
-                }
-              />
-              <StatusCard
-                label="翻譯語音"
-                value={audioValue}
-                hint={audioHint}
-                tone={audioTone}
-                action={
-                  settings && isOwner
-                    ? audioEnabled
-                      ? {
-                          label: audioToggle.loading ? '停用中…' : '停用翻譯語音',
-                          onClick: () => void togglePref('enableTranslatedAudio', false, audioToggle),
-                          tone: 'info',
-                        }
-                      : {
-                          label: audioToggle.loading ? '啟用中…' : '一鍵啟用翻譯語音',
-                          onClick: () => void togglePref('enableTranslatedAudio', true, audioToggle),
-                          tone: 'info',
-                        }
-                    : undefined
-                }
-              />
-            </div>
+          {activeTab === 'subtitles' && (
+            <>
+              <InterpreterListenLanguagePicker localParticipant={props.localParticipant} />
+              {/* #103：我說的語言（speak）與我聽的語言（listen）分流；speak 用來告訴
+                Translator Agent 把這位參與者的語音翻成相反方向。MVP zh-TW ↔ id-ID 雙向。 */}
+              <InterpreterSpeakLanguagePicker localParticipant={props.localParticipant} />
+              <div className="lk-interpreter-panel__status-grid">
+                <StatusCard
+                  label="OPENAI KEY"
+                  value={keyValue}
+                  detail={keyDetail}
+                  hint={keyHint}
+                  tone={keyTone}
+                  action={
+                    !settings?.openaiKeyConfigured && settings && isOwner
+                      ? { label: '前往設定', onClick: () => setActiveTab('settings'), tone: 'warn' }
+                      : undefined
+                  }
+                />
+                <StatusCard
+                  label="AGENT 狀態"
+                  value={agentValue}
+                  detail={agentDetail}
+                  hint={agentHint}
+                  tone={agentTone}
+                  footer={
+                    <AgentHealthFooter
+                      lastSeenAt={props.agentLastSeenAt}
+                      hasSignal={!agentMissing}
+                    />
+                  }
+                />
+                <StatusCard
+                  label="字幕"
+                  value={subtitleValue}
+                  hint={subtitleHint}
+                  tone={subtitleTone}
+                  action={
+                    settings && isOwner
+                      ? subtitleEnabled
+                        ? {
+                            label: subtitleToggle.loading ? '停用中…' : '停用字幕',
+                            onClick: () =>
+                              void togglePref('enableSubtitles', false, subtitleToggle),
+                            tone: 'info',
+                          }
+                        : {
+                            label: subtitleToggle.loading ? '啟用中…' : '一鍵啟用字幕',
+                            onClick: () => void togglePref('enableSubtitles', true, subtitleToggle),
+                            tone: 'warn',
+                          }
+                      : undefined
+                  }
+                />
+                <StatusCard
+                  label="翻譯語音"
+                  value={audioValue}
+                  hint={audioHint}
+                  tone={audioTone}
+                  action={
+                    settings && isOwner
+                      ? audioEnabled
+                        ? {
+                            label: audioToggle.loading ? '停用中…' : '停用翻譯語音',
+                            onClick: () =>
+                              void togglePref('enableTranslatedAudio', false, audioToggle),
+                            tone: 'info',
+                          }
+                        : {
+                            label: audioToggle.loading ? '啟用中…' : '一鍵啟用翻譯語音',
+                            onClick: () =>
+                              void togglePref('enableTranslatedAudio', true, audioToggle),
+                            tone: 'info',
+                          }
+                      : undefined
+                  }
+                />
+              </div>
 
-            {isOwner && <AgentControlPanel onAfterAction={() => void settingsState.refresh()} />}
+              {isOwner && <AgentControlPanel onAfterAction={() => void settingsState.refresh()} />}
 
-            <div className="lk-interpreter-panel__quickbar">
-              <button
-                type="button"
-                className="lk-3d-button lk-3d-button--ghost lk-3d-button--small"
-                onClick={() => settingsState.refresh()}
-                disabled={settingsState.loading}
-              >
-                {settingsState.loading ? '更新中…' : '重新整理狀態'}
-              </button>
-              {props.onClearDisplay && isOwner && (
+              <div className="lk-interpreter-panel__quickbar">
                 <button
                   type="button"
                   className="lk-3d-button lk-3d-button--ghost lk-3d-button--small"
-                  onClick={() => props.onClearDisplay?.()}
+                  onClick={() => settingsState.refresh()}
+                  disabled={settingsState.loading}
                 >
-                  清空字幕顯示
+                  {settingsState.loading ? '更新中…' : '重新整理狀態'}
                 </button>
-              )}
-              <button
-                type="button"
-                className="lk-3d-button lk-3d-button--ghost lk-3d-button--small"
-                onClick={copyDiagnostics}
-              >
-                複製診斷資訊
-              </button>
-            </div>
-
-            {props.partialLatencyMs && props.partialLatencyMs > 4000 && (
-              <div className="lk-panel-banner lk-panel-banner--info">
-                目前延遲偏高（{props.partialLatencyMs} ms），口譯體感可能落後。
+                {props.onClearDisplay && isOwner && (
+                  <button
+                    type="button"
+                    className="lk-3d-button lk-3d-button--ghost lk-3d-button--small"
+                    onClick={() => props.onClearDisplay?.()}
+                  >
+                    清空字幕顯示
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="lk-3d-button lk-3d-button--ghost lk-3d-button--small"
+                  onClick={copyDiagnostics}
+                >
+                  複製診斷資訊
+                </button>
               </div>
-            )}
-            <TranscriptList entries={props.entries} />
-          </>
-        )}
-        {activeTab === 'text-translate' && props.publishLocalTextTranslation && (
-          <InterpreterTextTranslator
-            textEntries={props.textEntries ?? []}
-            publishLocalTextTranslation={props.publishLocalTextTranslation}
-            roomName={props.roomName ?? ''}
-          />
-        )}
-        {activeTab === 'text-translate' && !props.publishLocalTextTranslation && (
-          <div className="lk-panel-section">
-            <div className="lk-panel-section__title">打字翻譯</div>
-            <div className="lk-panel-section__subtitle">
-              尚未連上 LiveKit 房間，請先加入房間後再使用打字翻譯。
+
+              {props.partialLatencyMs && props.partialLatencyMs > 4000 && (
+                <div className="lk-panel-banner lk-panel-banner--info">
+                  目前延遲偏高（{props.partialLatencyMs} ms），口譯體感可能落後。
+                </div>
+              )}
+              <TranscriptList entries={props.entries} partialEntry={props.partialEntry} />
+            </>
+          )}
+          {activeTab === 'text-translate' && props.publishLocalTextTranslation && (
+            <InterpreterTextTranslator
+              textEntries={props.textEntries ?? []}
+              publishLocalTextTranslation={props.publishLocalTextTranslation}
+              roomName={props.roomName ?? ''}
+            />
+          )}
+          {activeTab === 'text-translate' && !props.publishLocalTextTranslation && (
+            <div className="lk-panel-section">
+              <div className="lk-panel-section__title">打字翻譯</div>
+              <div className="lk-panel-section__subtitle">
+                尚未連上 LiveKit 房間，請先加入房間後再使用打字翻譯。
+              </div>
             </div>
-          </div>
-        )}
-        {activeTab === 'settings' && (
-          <InterpreterSettingsForm
-            settings={settings}
-            loading={settingsState.loading}
-            error={settingsState.error}
-            onRefresh={() => void settingsState.refresh()}
-          />
-        )}
-        {activeTab === 'usage' && <InterpreterUsageSection allowManage={isOwner} />}
-        {activeTab === 'glossary' && <InterpreterGlossarySection allowEdit={isOwner} />}
-        {activeTab === 'transcripts' && props.roomName && (
-          <InterpreterTranscriptsSection roomName={props.roomName} allowDelete={isOwner} />
-        )}
-        {activeTab === 'transcripts' && !props.roomName && (
-          <div className="lk-panel-section">
-            <div className="lk-panel-section__title">伺服器逐字稿</div>
-            <div className="lk-panel-section__subtitle">尚未取得房名，請先加入房間。</div>
-          </div>
-        )}
-        {activeTab === 'presence' && <MeetMembersTab />}
+          )}
+          {activeTab === 'settings' && (
+            <>
+              <InterpreterSettingsForm
+                settings={settings}
+                loading={settingsState.loading}
+                error={settingsState.error}
+                onRefresh={() => void settingsState.refresh()}
+              />
+              <MicAudioConstraintsPanel />
+            </>
+          )}
+          {activeTab === 'usage' && <InterpreterUsageSection allowManage={isOwner} />}
+          {activeTab === 'glossary' && <InterpreterGlossarySection allowEdit={isOwner} />}
+          {activeTab === 'transcripts' && props.roomName && (
+            <InterpreterTranscriptsSection roomName={props.roomName} allowDelete={isOwner} />
+          )}
+          {activeTab === 'transcripts' && !props.roomName && (
+            <div className="lk-panel-section">
+              <div className="lk-panel-section__title">伺服器逐字稿</div>
+              <div className="lk-panel-section__subtitle">尚未取得房名，請先加入房間。</div>
+            </div>
+          )}
+          {activeTab === 'presence' && <MeetMembersTab />}
         </div>
       </div>
 
